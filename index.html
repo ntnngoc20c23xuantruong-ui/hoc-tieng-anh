@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Học tiếng Anh của tôi</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--ink:#1d2433;--muted:#6b7389;--accent:#4f46e5;--ok:#16a34a;--bad:#dc2626;--line:#e3e7f0}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{background:var(--accent);color:#fff;padding:16px 20px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+header h1{font-size:20px;margin:0}
+#dueBadge{background:#fff;color:var(--accent);padding:4px 12px;border-radius:99px;font-weight:600;font-size:14px}
+nav{display:flex;gap:6px;flex-wrap:wrap;background:#fff;padding:8px 12px;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+nav button{border:0;background:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-size:15px;color:var(--muted)}
+nav button.active{background:#eef0ff;color:var(--accent);font-weight:600}
+main{max-width:860px;margin:0 auto;padding:20px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}
+.btn{display:inline-block;border:0;border-radius:10px;padding:10px 16px;font-size:15px;cursor:pointer;background:var(--accent);color:#fff;font-family:inherit}
+.btn.ghost{background:#eef0ff;color:var(--accent)}
+.btn.ok{background:var(--ok)}
+.btn.bad{background:var(--bad)}
+.btn.small{padding:5px 10px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+input,textarea{font:inherit;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;width:100%}
+textarea{min-height:90px}
+label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted)}
+.big{font-size:34px;font-weight:700;text-align:center;margin:14px 0}
+.sub{text-align:center;color:var(--muted)}
+.ipa{font-family:"Charis SIL","Doulos SIL","Segoe UI",serif;color:#0f766e;font-size:0.95em}
+.flash{min-height:200px;display:flex;flex-direction:column;justify-content:center;align-items:center;border:2px dashed var(--line);border-radius:14px;padding:20px;cursor:pointer;text-align:center;background:#fbfcff}
+.flash .back{font-size:20px;margin-top:10px;font-weight:600}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
+.stat b{font-size:24px;display:block}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tag{display:inline-block;font-size:12px;background:#eef0ff;color:var(--accent);padding:2px 8px;border-radius:99px}
+.feedback{margin-top:12px;padding:12px;border-radius:10px;display:block;text-align:center}
+.feedback.ok{background:#ecfdf3;color:#166534}
+.feedback.bad{background:#fef2f2;color:#991b1b}
+.feedback.info{background:#eef0ff;color:var(--accent)}
+.blank{display:inline-block;min-width:80px;border-bottom:2px solid var(--accent)}
+.score{font-size:48px;font-weight:700;text-align:center;color:var(--accent)}
+.hit{background:#dcfce7;color:#166534;border-radius:6px;padding:0 3px}
+.miss{background:#fee2e2;color:#991b1b;border-radius:6px;padding:0 3px;text-decoration:underline}
+.hidden{display:none!important}
+@media(max-width:600px){
+  nav{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:6px 8px}
+  nav button{white-space:nowrap;font-size:14px;padding:10px 12px;min-height:44px}
+  main{padding:12px}
+  .panel{padding:14px;border-radius:12px}
+  .btn{padding:12px 14px;min-height:44px}
+  .row .btn{flex:1 1 auto;text-align:center}
+  .big{font-size:26px}
+  .score{font-size:40px}
+  .flash{min-height:160px}
+  header h1{font-size:17px}
+  #dueBadge{font-size:12px}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>📚 Học tiếng Anh của tôi</h1>
+  <span id="dueBadge"></span>
+</header>
+
+<nav>
+  <button id="tab-flash" class="active" onclick="show('flash')">🃏 Thẻ lật</button>
+  <button id="tab-fill" onclick="show('fill')">✏️ Điền từ</button>
+  <button id="tab-speak" onclick="show('speak')">🎤 Luyện nói</button>
+  <button id="tab-words" onclick="show('words')">📝 Từ vựng</button>
+  <button id="tab-stats" onclick="show('stats')">📊 Thống kê</button>
+</nav>
+
+<main>
+  <section id="sec-flash">
+    <div class="panel" id="flashMain"></div>
+    <p class="sub muted">Phím tắt: Space = lật thẻ · ← chưa nhớ · → nhớ</p>
+  </section>
+
+  <section id="sec-fill" class="hidden">
+    <div class="panel" id="fillMain"></div>
+  </section>
+
+  <section id="sec-speak" class="hidden">
+    <div class="panel" id="speakMain"></div>
+  </section>
+
+  <section id="sec-words" class="hidden">
+    <div class="panel">
+      <h3 id="formTitle" style="margin-top:0">Thêm từ mới</h3>
+      <label>Từ hoặc cụm từ (tiếng Anh)</label>
+      <input id="fWord">
+      <label>Phiên âm IPA (tự động lấy, hoặc bạn tự sửa)</label>
+      <div class="row"><input id="fIpa" placeholder="ví dụ: /ɪmˈpruːv/" style="flex:1">
+        <button class="btn ghost" onclick="fillFormIPA()">Tự lấy IPA</button></div>
+      <label>Nghĩa (tiếng Việt)</label>
+      <input id="fMeaning">
+      <label>Câu ví dụ (nên chứa đúng từ đó, để dùng cho mục Điền từ và Luyện nói)</label>
+      <input id="fExample">
+      <label>Ghi chú (không bắt buộc)</label>
+      <input id="fNote">
+      <input type="hidden" id="fEditId">
+      <div class="row" style="margin-top:12px">
+        <button class="btn" onclick="saveWord()">Lưu</button>
+        <button class="btn ghost" onclick="clearForm()">Xóa form</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin-top:0">Thêm nhiều từ cùng lúc</h3>
+      <p class="muted">Mỗi dòng một từ, các phần ngăn cách bằng dấu <b>|</b> &nbsp;→&nbsp; <i>từ | nghĩa | câu ví dụ</i></p>
+      <textarea id="bulk" placeholder="improve | cải thiện | I want to improve my English."></textarea>
+      <div class="row" style="margin-top:8px"><button class="btn" onclick="bulkAdd()">Thêm vào danh sách</button></div>
+    </div>
+
+    <div class="panel">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">Danh sách từ (<span id="count"></span>)</h3>
+        <div class="row">
+          <button class="btn ghost small" onclick="fillAllIPA()">🔤 Lấy IPA còn thiếu</button>
+          <button class="btn ghost small" onclick="exportData()">⬇ Sao lưu</button>
+          <label class="btn ghost small" style="margin:0;cursor:pointer">⬆ Khôi phục<input type="file" accept=".json" hidden onchange="importData(this)"></label>
+        </div>
+      </div>
+      <p id="ipaMsg" class="muted" style="margin:6px 0 0"></p>
+      <input id="search" placeholder="Tìm từ hoặc nghĩa..." oninput="renderWords()" style="margin:12px 0">
+      <div id="wordList"></div>
+    </div>
+  </section>
+
+  <section id="sec-stats" class="hidden">
+    <div class="stats" id="statGrid"></div>
+    <div class="panel" style="margin-top:16px">
+      <h3 style="margin-top:0">Từ hay sai nhất</h3>
+      <div id="hard"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const KEY = 'hoc-tieng-anh-v1';
+const DAY = 86400000, MIN = 60000;
+const GAP = [0, 10*MIN, DAY, 3*DAY, 7*DAY, 14*DAY];
+
+const SAMPLE = [
+  {word:'abandon', meaning:'từ bỏ', example:'They had to abandon the plan because of the rain.'},
+  {word:'achieve', meaning:'đạt được', example:'She achieved her goal after years of hard work.'},
+  {word:'avoid', meaning:'tránh', example:'Try to avoid unnecessary expenses this month.'},
+  {word:'benefit', meaning:'lợi ích', example:'Regular exercise has many benefits for your health.'},
+  {word:'challenge', meaning:'thử thách', example:'Learning a new language is a big challenge.'},
+  {word:'common', meaning:'phổ biến', example:'It is common to feel nervous before a speech.'},
+  {word:'confident', meaning:'tự tin', example:'He felt confident when he gave the presentation.'},
+  {word:'consider', meaning:'cân nhắc', example:'Please consider my suggestion before you decide.'},
+  {word:'decision', meaning:'quyết định', example:'Making the right decision takes time.'},
+  {word:'experience', meaning:'kinh nghiệm', example:'She has five years of experience in marketing.'},
+  {word:'explain', meaning:'giải thích', example:'Can you explain how this works?'},
+  {word:'improve', meaning:'cải thiện', example:'I want to improve my English speaking skills.'},
+  {word:'necessary', meaning:'cần thiết', example:'It is necessary to sleep well before an exam.'},
+  {word:'opportunity', meaning:'cơ hội', example:'This job is a great opportunity for me.'},
+  {word:'prepare', meaning:'chuẩn bị', example:'We need to prepare for the meeting tomorrow.'},
+  {word:'relationship', meaning:'mối quan hệ', example:'Good communication is key to a strong relationship.'},
+  {word:'responsibility', meaning:'trách nhiệm', example:'Taking responsibility for your mistakes is important.'},
+  {word:'suggest', meaning:'gợi ý', example:'I suggest we take a short break now.'},
+  {word:'support', meaning:'hỗ trợ', example:'My family always supports me in my decisions.'},
+  {word:'available', meaning:'có sẵn, rảnh', example:'Are you available for a call this afternoon?'}
+];
+
+// ---------- DỮ LIỆU ----------
+let db = load();
+let flash = {queue: [], i: 0, flipped: false};
+let fillCur = null, speakCur = null;
+let speakState = {res: null, tokTry: null};
+let lastRec = null; // đường dẫn âm thanh ghi giọng bạn lần gần nhất
+
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function mk(o){
+  return {id: uid(), word: String(o.word||'').trim(), meaning: String(o.meaning||'').trim(),
+    example: String(o.example||'').trim(), note: String(o.note||'').trim(), ipa: String(o.ipa||'').trim(),
+    box: 1, due: Date.now(), right: 0, wrong: 0};
+}
+function load(){
+  const raw = localStorage.getItem(KEY);
+  if (raw) { try { const d = JSON.parse(raw); if (d && Array.isArray(d.words)) return d; } catch(e){} }
+  const d = {words: SAMPLE.map(mk), daily: {}};
+  localStorage.setItem(KEY, JSON.stringify(d));
+  return d;
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(db)); updateDue(); }
+function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function jsa(s){ return JSON.stringify(String(s)).replace(/"/g, '&quot;'); } // đưa chuỗi an toàn vào onclick
+function escRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function shuffle(a){ a = [...a]; for (let i = a.length-1; i > 0; i--) { const j = Math.floor(Math.random()*(i+1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function fmt(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function today(){ return fmt(new Date()); }
+function dueCount(){ return db.words.filter(w => w.due <= Date.now()).length; }
+function updateDue(){ $('#dueBadge').textContent = 'Cần ôn: ' + dueCount() + ' từ'; }
+
+function grade(w, ok){
+  w.box = ok ? Math.min(5, w.box + 1) : 1;
+  w.due = Date.now() + GAP[w.box];
+  if (ok) w.right++; else w.wrong++;
+  const t = today();
+  db.daily[t] = (db.daily[t] || 0) + 1;
+  save();
+}
+
+// ---------- PHIÊN ÂM IPA (miễn phí, từ dictionaryapi.dev) ----------
+async function fetchIPA(word){
+  const w = String(word).trim().toLowerCase();
+  if (!w) return '';
+  try {
+    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
+    if (!r.ok) return '';
+    const d = await r.json();
+    for (const e of d) {
+      if (e.phonetic) return e.phonetic;
+      const p = (e.phonetics || []).map(x => x.text).find(Boolean);
+      if (p) return p;
+    }
+  } catch (e) {}
+  return '';
+}
+// Lấy IPA cho một từ nếu chưa có (chỉ thử một lần để tránh gọi lặp)
+async function ensureIPA(w){
+  if (w.ipa || w.ipaTried) return w.ipa || '';
+  w.ipaTried = true;
+  w.ipa = await fetchIPA(w.word);
+  save();
+  return w.ipa;
+}
+async function fillFormIPA(){
+  const v = $('#fWord').value.trim();
+  if (!v) { alert('Hãy nhập từ trước.'); return; }
+  const ipa = await fetchIPA(v);
+  if (ipa) $('#fIpa').value = ipa;
+  else alert('Không tìm thấy IPA cho "' + v + '". Bạn có thể tự nhập vào ô IPA.');
+}
+async function fillAllIPA(){
+  const todo = db.words.filter(w => !w.ipa);
+  if (!todo.length) { alert('Tất cả từ đã có IPA.'); return; }
+  const msg = $('#ipaMsg');
+  let got = 0;
+  for (let i = 0; i < todo.length; i++) {
+    msg.textContent = `Đang lấy IPA... ${i+1}/${todo.length}`;
+    todo[i].ipaTried = true;
+    todo[i].ipa = await fetchIPA(todo[i].word);
+    if (todo[i].ipa) got++;
+    save();
+  }
+  msg.textContent = `Xong: lấy được ${got}/${todo.length} từ. Từ nào chưa có, bạn tự nhập ở mục Sửa.`;
+  renderWords();
+}
+
+// ---------- ÂM THANH ----------
+function say(text){
+  if (!('speechSynthesis' in window)) { alert('Trình duyệt này không hỗ trợ đọc to. Hãy dùng Chrome hoặc Edge.'); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  const voices = speechSynthesis.getVoices();
+  const v = voices.find(v => v.lang === 'en-US' && /Google|Natural|Microsoft/i.test(v.name)) || voices.find(v => v.lang.startsWith('en'));
+  if (v) u.voice = v;
+  u.lang = 'en-US'; u.rate = 0.85;
+  speechSynthesis.speak(u);
+}
+function playRec(){ if (lastRec) new Audio(lastRec).play(); }
+
+// ---------- ĐIỀU HƯỚNG ----------
+const SECTIONS = ['flash', 'fill', 'speak', 'words', 'stats'];
+function show(t){
+  SECTIONS.forEach(x => {
+    $('#sec-' + x).classList.toggle('hidden', x !== t);
+    $('#tab-' + x).classList.toggle('active', x === t);
+  });
+  if (t === 'flash' && flash.queue.length === 0) startFlash();
+  if (t === 'fill') nextFill();
+  if (t === 'speak') nextSpeak();
+  if (t === 'words') renderWords();
+  if (t === 'stats') renderStats();
+  updateDue();
+}
+
+// ---------- 1. THẺ LẬT ----------
+function startFlash(all){
+  const list = all ? [...db.words] : db.words.filter(w => w.due <= Date.now());
+  flash.queue = shuffle(list);
+  flash.i = 0; flash.flipped = false;
+  renderFlash();
+}
+function renderFlash(){
+  const q = flash.queue;
+  if (!db.words.length) { $('#flashMain').innerHTML = '<p class="sub">Chưa có từ nào. Hãy thêm từ ở mục "Từ vựng".</p>'; return; }
+  if (q.length === 0) {
+    $('#flashMain').innerHTML = `<div class="sub"><p>🎉 Hiện không có từ nào đến hạn ôn.</p>
+      <button class="btn" onclick="startFlash(true)">Ôn thêm toàn bộ từ</button></div>`;
+    return;
+  }
+  if (flash.i >= q.length) {
+    $('#flashMain').innerHTML = `<div class="sub"><p>🎉 Bạn đã ôn xong ${q.length} từ.</p>
+      <button class="btn" onclick="startFlash(true)">Ôn thêm toàn bộ từ</button>
+      <button class="btn ghost" onclick="startFlash()">Làm mới danh sách cần ôn</button></div>`;
+    return;
+  }
+  const w = q[flash.i];
+  if (!w.ipa && !w.ipaTried) ensureIPA(w).then(() => { if (flash.queue[flash.i] === w) renderFlash(); });
+  const back = flash.flipped ? `
+      <div class="back">${esc(w.meaning)}</div>
+      ${w.example ? `<p class="muted"><i>${esc(w.example)}</i></p>` : ''}
+      ${w.note ? `<p class="muted">${esc(w.note)}</p>` : ''}` : '<p class="muted">Nhấn vào thẻ để lật (hoặc phím Space)</p>';
+  $('#flashMain').innerHTML = `
+    <p class="sub">Thẻ ${flash.i + 1}/${q.length} · Ô nhớ ${w.box}/5</p>
+    <div class="flash" onclick="flipCard()">
+      <div class="big">${esc(w.word)}</div>
+      <div class="ipa" style="font-size:20px">${w.ipa ? esc(w.ipa) : '<span class="muted">(chưa có IPA)</span>'}</div>
+      ${back}
+    </div>
+    <div class="row" style="justify-content:center;margin-top:14px">
+      <button class="btn ghost" onclick="say(flash.queue[flash.i].word)">🔊 Nghe phát âm đúng</button>
+      ${flash.flipped ? `<button class="btn bad" onclick="answerFlash(false)">❌ Chưa nhớ</button>
+                         <button class="btn ok" onclick="answerFlash(true)">✅ Nhớ rồi</button>` : ''}
+    </div>`;
+}
+function flipCard(){
+  if (flash.i >= flash.queue.length) return;
+  flash.flipped = !flash.flipped; renderFlash();
+}
+function answerFlash(ok){
+  grade(flash.queue[flash.i], ok);
+  flash.i++; flash.flipped = false; renderFlash();
+}
+
+// ---------- 2. ĐIỀN TỪ ----------
+function wordInSentence(w){ return new RegExp('\\b' + escRe(w.word) + '\\b', 'i').test(w.example); }
+function nextFill(){
+  const pool = db.words.filter(w => w.example && wordInSentence(w));
+  if (!pool.length) {
+    $('#fillMain').innerHTML = '<p class="sub">Cần có từ có câu ví dụ chứa đúng từ đó. Hãy thêm câu ví dụ ở mục "Từ vựng".</p>';
+    return;
+  }
+  const due = pool.filter(w => w.due <= Date.now());
+  const src = due.length ? due : pool;
+  fillCur = src[Math.floor(Math.random() * src.length)];
+  renderFill(false);
+}
+function renderFill(done, ok, typed){
+  const w = fillCur;
+  const re = new RegExp('\\b' + escRe(w.word) + '\\b', 'i');
+  const parts = w.example.replace(re, '\u0001').split('\u0001').map(esc);
+  const mid = done
+    ? `<b style="color:${ok ? 'var(--ok)' : 'var(--bad)'}">${esc(w.word)}</b>`
+    : `<span class="blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>`;
+  let html = `<p class="sub">Nghĩa: <b>${esc(w.meaning)}</b></p>
+    <div class="big" style="font-size:22px;line-height:1.8">${parts[0]} ${mid} ${parts[1] || ''}</div>`;
+  if (!done) {
+    html += `<p class="sub">Gợi ý: ${w.word.length} ký tự, bắt đầu bằng "<b>${esc(w.word[0])}</b>"</p>
+      <div class="row" style="justify-content:center"><input id="fillIn" placeholder="Gõ từ còn thiếu rồi nhấn Enter" style="max-width:320px" autocomplete="off"></div>
+      <div class="row" style="justify-content:center;margin-top:12px">
+        <button class="btn" onclick="checkFill()">Kiểm tra</button>
+        <button class="btn ghost" onclick="skipFill()">Bỏ qua</button>
+      </div>`;
+  } else {
+    html += `<div class="feedback ${ok ? 'ok' : 'bad'}">${ok ? '✅ Chính xác!' :
+      `❌ ${typed ? `Bạn gõ "<i>${esc(typed)}</i>". ` : 'Bạn đã bỏ qua. '}Đáp án đúng: <b>${esc(w.word)}</b>`}
+      ${w.ipa ? `<div class="ipa" style="margin-top:4px">Phát âm: ${esc(w.ipa)}</div>` : ''}</div>
+      <div class="row" style="justify-content:center;margin-top:12px">
+        <button class="btn ghost" onclick="say(fillCur.example)">🔊 Nghe câu</button>
+        <button class="btn" onclick="nextFill()">Câu tiếp ➜</button>
+      </div>`;
+  }
+  $('#fillMain').innerHTML = html;
+  const inp = $('#fillIn');
+  if (inp) { inp.focus(); inp.onkeydown = e => { if (e.key === 'Enter') checkFill(); }; }
+}
+function checkFill(){
+  const inp = $('#fillIn');
+  const v = inp ? inp.value.trim().replace(/\s+/g, ' ') : '';
+  const ok = v.toLowerCase() === fillCur.word.toLowerCase();
+  grade(fillCur, ok);
+  renderFill(true, ok, v);
+  if (ok) say(fillCur.example);
+}
+function skipFill(){ grade(fillCur, false); renderFill(true, false, ''); }
+
+// ---------- 3. LUYỆN NÓI ----------
+function toks(s){ return String(s).toLowerCase().replace(/[’]/g, "'").split(/\s+/).map(t => t.replace(/[^a-z0-9']/g, '')).filter(Boolean); }
+function lcs(a, b){
+  const m = a.length, n = b.length;
+  const dp = Array.from({length: m+1}, () => new Array(n+1).fill(0));
+  for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++)
+    dp[i][j] = a[i-1] === b[j-1] ? dp[i-1][j-1] + 1 : Math.max(dp[i-1][j], dp[i][j-1]);
+  return dp[m][n];
+}
+function scoreSpeech(target, spoken){
+  const t = toks(target);
+  if (!t.length) return 0;
+  return Math.round(lcs(t, toks(spoken)) / t.length * 100);
+}
+function nextSpeak(){
+  const pool = db.words.filter(w => w.example);
+  if (!pool.length) {
+    $('#speakMain').innerHTML = '<p class="sub">Cần có từ có câu ví dụ. Hãy thêm câu ví dụ ở mục "Từ vựng".</p>';
+    return;
+  }
+  const due = pool.filter(w => w.due <= Date.now());
+  const src = due.length ? due : pool;
+  speakCur = src[Math.floor(Math.random() * src.length)];
+  speakState = {res: null, tokTry: null};
+  renderSpeak();
+  if (!speakCur.ipaTried) ensureIPA(speakCur).then(() => renderSpeak());
+}
+function ipaOf(k){
+  const w = db.words.find(x => x.word.toLowerCase() === k);
+  return w ? w.ipa : '';
+}
+function renderSpeak(){
+  const w = speakCur, res = speakState.res;
+  let sentence = esc(w.example);
+  let heard = new Set();
+  if (res) {
+    heard = new Set(toks(res.spoken));
+    sentence = w.example.split(/\s+/).filter(Boolean).map(tok => {
+      const k = toks(tok)[0];
+      if (!k) return esc(tok);
+      return `<span class="${heard.has(k) ? 'hit' : 'miss'}">${esc(tok)}</span>`;
+    }).join(' ');
+  }
+  let html = `
+    <p class="sub">Nghĩa: <b>${esc(w.meaning)}</b>${w.ipa ? ` &nbsp; <span class="ipa">${esc(w.ipa)}</span>` : ''}</p>
+    <div class="big" style="font-size:22px;line-height:1.7">${sentence}</div>
+    <div class="row" style="justify-content:center">
+      <button class="btn ghost" onclick="say(speakCur.example)">🔊 Nghe câu mẫu</button>
+      <button class="btn" id="micBtn" onclick="listen()">🎤 Bấm rồi đọc câu trên</button>
+      <button class="btn ghost" onclick="nextSpeak()">Câu khác ➜</button>
+      ${micStream ? '' : '<button class="btn ok" onclick="enableMic()">🎙 Bật micro (chỉ cần 1 lần)</button>'}
+    </div>`;
+  if (res) {
+    html += `<div class="score">${res.score}%</div>
+      <p class="sub">${res.msg}</p>
+      <p class="muted sub">Máy nghe được: "<i>${esc(res.spoken)}</i>"</p>
+      <div class="row" style="justify-content:center">
+        ${lastRec ? `<button class="btn ghost" onclick="playRec()">▶ Nghe lại giọng của tôi</button>` : ''}
+      </div>`;
+    const missed = [...new Set(toks(w.example).filter(k => !heard.has(k)))];
+    if (missed.length) {
+      html += `<h4 style="margin:18px 0 6px">Từ cần luyện lại</h4>`;
+      html += missed.map(k => {
+        const dbw = db.words.find(x => x.word.toLowerCase() === k);
+        const ipa = dbw ? dbw.ipa : (k === w.word.toLowerCase() ? w.ipa : '');
+        return `<div class="item">
+          <div><b>${esc(k)}</b> ${ipa ? `<span class="ipa">${esc(ipa)}</span>` : ''}</div>
+          <div class="row">
+            <button class="btn ghost small" onclick="say(${jsa(k)})">🔊 Nghe phát âm đúng</button>
+            <button class="btn small" onclick="practiceToken(${jsa(k)})">🎤 Đọc lại từ này</button>
+            ${dbw ? `<button class="btn ghost small" onclick="goEdit('${dbw.id}')">✏️ Sửa</button>` : ''}
+          </div></div>`;
+      }).join('');
+    }
+  }
+  const t = speakState.tokTry;
+  if (t) {
+    if (t.listening) html += `<div class="feedback info">🎧 Đang nghe... hãy đọc từ "<b>${esc(t.token)}</b>"</div>`;
+    else html += `<div class="feedback ${t.ok ? 'ok' : 'bad'}">${t.ok
+      ? `✅ Đúng từ "<b>${esc(t.token)}</b>"!`
+      : `❌ Máy nghe là "<i>${esc(t.heard)}</i>", chưa khớp với "<b>${esc(t.token)}</b>". Nghe mẫu rồi thử lại.`}</div>`;
+  }
+  html += `<div class="panel" style="margin-top:16px;background:#fbfcff;margin-bottom:0">
+      <label>Không dùng được micro? Gõ lại câu đó để kiểm tra (chỉ kiểm tra chữ, không chấm phát âm):</label>
+      <div class="row"><input id="typedSpeak" placeholder="Gõ câu tiếng Anh..." autocomplete="off">
+      <button class="btn ghost" onclick="scoreTyped()">Chấm</button></div>
+    </div>`;
+  $('#speakMain').innerHTML = html;
+}
+
+// Nhận giọng nói một lần
+function recognize(onAlts, onDone){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert('Trình duyệt này không hỗ trợ nhận giọng nói. Hãy dùng Google Chrome hoặc Microsoft Edge.'); if (onDone) onDone(); return; }
+  const r = new SR();
+  r.lang = 'en-US'; r.maxAlternatives = 3; r.interimResults = false;
+  r.onresult = e => onAlts([...e.results[0]].map(a => a.transcript));
+  r.onerror = e => {
+    if (e.error === 'no-speech') onAlts([]);
+    else alert('Không nghe được (' + e.error + '). Hãy kiểm tra micro và cho phép trình duyệt dùng micro.');
+  };
+  r.onend = () => { if (onDone) onDone(); };
+  r.start();
+}
+// Ghi âm giọng bạn để nghe lại (nếu trình duyệt cho phép)
+// Giữ MỘT luồng micro dùng chung, không tắt đi sau mỗi lần thu,
+// để trình duyệt không phải hỏi quyền lại mỗi câu.
+let micStream = null;
+async function getMic(){
+  if (micStream && micStream.getAudioTracks().some(t => t.readyState === 'live')) return micStream;
+  micStream = await navigator.mediaDevices.getUserMedia({audio: true});
+  return micStream;
+}
+async function enableMic(){
+  try { await getMic(); renderSpeak(); }
+  catch (e) { alert('Chưa cho phép micro. Hãy bấm biểu tượng ổ khóa (hoặc cài đặt) trên thanh địa chỉ, rồi chọn Cho phép micro.'); }
+}
+async function startRec(){
+  try {
+    if (!window.MediaRecorder) return null;
+    const stream = await getMic();
+    const chunks = [];
+    const mr = new MediaRecorder(stream);
+    mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    mr.onstop = () => {
+      if (chunks.length) {
+        if (lastRec) URL.revokeObjectURL(lastRec);
+        lastRec = URL.createObjectURL(new Blob(chunks, {type: mr.mimeType || 'audio/webm'}));
+        renderSpeak();
+      }
+    };
+    mr.start();
+    return mr;
+  } catch (e) { return null; }
+}
+async function listen(){
+  const btn = $('#micBtn');
+  if (btn) { btn.textContent = '🎧 Đang nghe...'; btn.disabled = true; }
+  const mr = await startRec();
+  recognize(alts => {
+    let best = {sc: -1, txt: ''};
+    alts.forEach(t => { const sc = scoreSpeech(speakCur.example, t); if (sc > best.sc) best = {sc, txt: t}; });
+    applySpeak(best.txt);
+  }, () => {
+    if (mr && mr.state !== 'inactive') mr.stop();
+    const b = $('#micBtn');
+    if (b) { b.textContent = '🎤 Bấm rồi đọc câu trên'; b.disabled = false; }
+  });
+}
+function applySpeak(spoken){
+  const sc = scoreSpeech(speakCur.example, spoken);
+  grade(speakCur, sc >= 70);
+  const msg = sc >= 90 ? 'Tuyệt vời! Bạn đọc rất đúng.'
+            : sc >= 70 ? 'Khá tốt. Xem các từ màu đỏ bên dưới để luyện thêm.'
+            : 'Chưa đúng. Xem các từ màu đỏ bên dưới và luyện từng từ.';
+  speakState = {res: {spoken, score: sc, msg}, tokTry: null};
+  renderSpeak();
+}
+// Luyện lại một từ sai
+function practiceToken(k){
+  speakState.tokTry = {token: k, listening: true};
+  renderSpeak();
+  recognize(alts => {
+    const ok = alts.some(t => toks(t).includes(k));
+    speakState.tokTry = {token: k, ok, heard: alts[0] || '(không nghe được)'};
+    renderSpeak();
+  });
+}
+function scoreTyped(){
+  const v = $('#typedSpeak').value;
+  if (!v.trim()) return;
+  applySpeak(v);
+}
+function goEdit(id){ show('words'); editWord(id); }
+
+// ---------- 4. TỪ VỰNG ----------
+function renderWords(){
+  const q = $('#search').value.trim().toLowerCase();
+  const list = db.words
+    .filter(w => !q || (w.word + ' ' + w.meaning).toLowerCase().includes(q))
+    .sort((a, b) => a.word.localeCompare(b.word));
+  $('#count').textContent = db.words.length + ' từ';
+  $('#wordList').innerHTML = list.map(w => `
+    <div class="item">
+      <div><b>${esc(w.word)}</b> ${w.ipa ? `<span class="ipa">${esc(w.ipa)}</span>` : '<span class="muted">(chưa có IPA)</span>'} — ${esc(w.meaning)}
+        <span class="tag">Ô ${w.box}</span><br>
+        <span class="muted">${esc(w.example)}</span>${w.note ? `<br><span class="muted">📌 ${esc(w.note)}</span>` : ''}</div>
+      <div class="row">
+        <button class="btn ghost small" onclick="say(${jsa(w.word)})">🔊</button>
+        <button class="btn ghost small" onclick="editWord('${w.id}')">Sửa</button>
+        <button class="btn bad small" onclick="delWord('${w.id}')">Xóa</button>
+      </div>
+    </div>`).join('') || '<p class="sub">Không có từ nào.</p>';
+}
+function saveWord(){
+  const word = $('#fWord').value.trim();
+  if (!word) { alert('Hãy nhập từ hoặc cụm từ.'); return; }
+  const f = {meaning: $('#fMeaning').value, example: $('#fExample').value, note: $('#fNote').value, ipa: $('#fIpa').value};
+  const editId = $('#fEditId').value;
+  if (editId) {
+    const w = db.words.find(x => x.id === editId);
+    if (w) Object.assign(w, {word, meaning: f.meaning.trim(), example: f.example.trim(), note: f.note.trim(), ipa: f.ipa.trim()});
+    save(); clearForm(); renderWords();
+  } else {
+    if (db.words.some(x => x.word.toLowerCase() === word.toLowerCase()) && !confirm('Từ này đã có trong danh sách. Vẫn thêm?')) return;
+    const nw = mk({word, ...f});
+    db.words.push(nw);
+    save(); clearForm(); renderWords();
+    if (!nw.ipa) ensureIPA(nw).then(renderWords);
+  }
+}
+function editWord(id){
+  const w = db.words.find(x => x.id === id);
+  if (!w) return;
+  $('#fEditId').value = id;
+  $('#fWord').value = w.word; $('#fIpa').value = w.ipa || ''; $('#fMeaning').value = w.meaning;
+  $('#fExample').value = w.example; $('#fNote').value = w.note || '';
+  $('#formTitle').textContent = 'Sửa từ: ' + w.word;
+  window.scrollTo({top: 0, behavior: 'smooth'});
+}
+function clearForm(){
+  $('#fEditId').value = '';
+  ['#fWord', '#fIpa', '#fMeaning', '#fExample', '#fNote'].forEach(s => $(s).value = '');
+  $('#formTitle').textContent = 'Thêm từ mới';
+}
+function delWord(id){
+  const w = db.words.find(x => x.id === id);
+  if (!w || !confirm('Xóa từ "' + w.word + '"?')) return;
+  db.words = db.words.filter(x => x.id !== id);
+  if ($('#fEditId').value === id) clearForm();
+  save(); renderWords();
+}
+function bulkAdd(){
+  const lines = $('#bulk').value.split('\n').map(l => l.trim()).filter(Boolean);
+  let added = 0, skipped = 0;
+  for (const line of lines) {
+    const p = line.split(/\||\t/).map(s => s.trim());
+    if (!p[0]) continue;
+    if (db.words.some(w => w.word.toLowerCase() === p[0].toLowerCase())) { skipped++; continue; }
+    db.words.push(mk({word: p[0], meaning: p[1] || '', example: p[2] || '', note: p[3] || ''}));
+    added++;
+  }
+  save(); $('#bulk').value = ''; renderWords();
+  alert(`Đã thêm ${added} từ. Bỏ qua ${skipped} từ đã có sẵn. Bấm "Lấy IPA còn thiếu" để tự lấy phiên âm.`);
+}
+function exportData(){
+  const blob = new Blob([JSON.stringify(db, null, 2)], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'hoc-tieng-anh-' + today() + '.json';
+  a.click();
+}
+function importData(input){
+  const f = input.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (!Array.isArray(d.words)) throw new Error('bad');
+      let n = 0;
+      d.words.forEach(w => {
+        if (!w.word) return;
+        if (db.words.some(x => x.id === w.id || x.word.toLowerCase() === String(w.word).toLowerCase())) return;
+        db.words.push(Object.assign(mk(w), {id: w.id || uid(), box: w.box || 1, due: w.due || Date.now(), right: w.right || 0, wrong: w.wrong || 0}));
+        n++;
+      });
+      if (d.daily) Object.entries(d.daily).forEach(([k, v]) => db.daily[k] = Math.max(db.daily[k] || 0, v));
+      save(); renderWords();
+      alert('Đã khôi phục ' + n + ' từ mới (từ đã có sẵn được giữ nguyên).');
+    } catch (e) { alert('File không hợp lệ. Hãy chọn file .json đã sao lưu từ app này.'); }
+  };
+  r.readAsText(f);
+  input.value = '';
+}
+
+// ---------- 5. THỐNG KÊ ----------
+function streak(){
+  let n = 0; const d = new Date();
+  while (db.daily[fmt(d)] > 0) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function renderStats(){
+  const w = db.words;
+  const mastered = w.filter(x => x.box === 5).length;
+  const right = w.reduce((s, x) => s + x.right, 0), wrong = w.reduce((s, x) => s + x.wrong, 0);
+  const acc = right + wrong ? Math.round(right / (right + wrong) * 100) : 0;
+  const items = [['Tổng số từ', w.length], ['Đã thuộc (ô 5)', mastered], ['Cần ôn bây giờ', dueCount()],
+    ['Lượt ôn hôm nay', db.daily[today()] || 0], ['Độ chính xác', acc + '%'], ['Ngày học liên tục', streak()]];
+  $('#statGrid').innerHTML = items.map(([a, b]) => `<div class="stat"><b>${b}</b>${a}</div>`).join('');
+  const hard = [...w].filter(x => x.wrong > 0).sort((a, b) => b.wrong - a.wrong).slice(0, 10);
+  $('#hard').innerHTML = hard.length
+    ? hard.map(x => `<div class="item"><span><b>${esc(x.word)}</b> ${x.ipa ? `<span class="ipa">${esc(x.ipa)}</span>` : ''} — ${esc(x.meaning)}</span><span class="muted">sai ${x.wrong} lần</span></div>`).join('')
+    : '<p class="sub">Chưa có dữ liệu.</p>';
+}
+
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea')) return;
+  if ($('#sec-flash').classList.contains('hidden')) return;
+  if (e.code === 'Space') { e.preventDefault(); flipCard(); }
+  else if (e.key === 'ArrowLeft' && flash.flipped) answerFlash(false);
+  else if (e.key === 'ArrowRight' && flash.flipped) answerFlash(true);
+});
+
+show('flash');
+</script>
+</body>
+</html>
