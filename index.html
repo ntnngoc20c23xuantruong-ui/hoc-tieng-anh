@@ -731,6 +731,7 @@ function parseBlocks(lines){
     while (k < lines.length && k < i + 4 && !POS_BLOCK.test(lines[k])) k++;
     if (k >= lines.length || !POS_BLOCK.test(lines[k])) continue;
     const pos = lines[k];
+    const ipa = lines.slice(i, k).filter(l => l.startsWith('/')).join(' ');
     const meaning = [];
     let example = '';
     for (let j = k + 1; j < lines.length && j < k + 6; j++) {
@@ -740,7 +741,7 @@ function parseBlocks(lines){
       if (/[A-Za-zÀ-ỹ]/.test(L)) meaning.push(L.replace(/^[•\-\s]+/, ''));
     }
     if (!word || !isEnglishTerm(word) || !meaning.length) continue;
-    out.push({word, pos, meaning: meaning.join('; '), example, src: 'tài liệu', sel: true});
+    out.push({word, pos, ipa, meaning: meaning.join('; '), example, src: 'tài liệu', sel: true});
   }
   // bỏ từ trùng trong cùng tài liệu
   const seen = new Set();
@@ -854,7 +855,9 @@ function renderPreview(){
   const rows = docEntries.map((e, i) => `
     <tr>
       <td><input type="checkbox" ${e.sel ? 'checked' : ''} onchange="docEntries[${i}].sel=this.checked"></td>
-      <td><b>${esc(e.word)}</b> <span class="tag">${esc(e.pos || '?')}</span><div class="src">${esc(e.src)}</div></td>
+      <td><b>${esc(e.word)}</b> <span class="tag">${esc(e.pos || '?')}</span>
+        <button class="btn ghost small" onclick="say(${jsa(e.word)})">🔊</button>
+        <div class="ipa">${esc(e.ipa || '(chưa có IPA)')}</div><div class="src">${esc(e.src)}</div></td>
       <td><input type="text" value="${esc(e.meaning)}" placeholder="nghĩa" oninput="docEntries[${i}].meaning=this.value" style="width:100%"></td>
       <td><input type="text" value="${esc(e.example)}" placeholder="ví dụ" oninput="docEntries[${i}].example=this.value" style="width:100%"></td>
     </tr>`).join('');
@@ -895,7 +898,7 @@ async function fillMeanings(){
 }
 // Lấy loại từ và ví dụ từ dictionaryapi.dev cho các từ còn thiếu (không thêm từ mới)
 async function fillFromAPI(){
-  const todo = docEntries.filter(e => !e.pos || !e.example);
+  const todo = docEntries.filter(e => !e.pos || !e.example || !e.ipa);
   for (let i = 0; i < todo.length; i++) {
     setDocMsg(`Đang lấy từ API ${i+1}/${todo.length}: ${todo[i].word}`);
     try {
@@ -903,6 +906,7 @@ async function fillFromAPI(){
       if (!r.ok) continue;
       const d = await r.json();
       const meanings = d[0].meanings || [];
+      if (!todo[i].ipa) todo[i].ipa = d[0].phonetic || (d[0].phonetics || []).map(p => p.text).find(Boolean) || '';
       if (!todo[i].pos && meanings[0]) todo[i].pos = meanings[0].partOfSpeech || '';
       if (!todo[i].example) {
         for (const m of meanings) {
@@ -921,7 +925,7 @@ function addDocEntries(){
   const added = [];
   chosen.forEach(e => {
     if (db.words.some(x => x.word.toLowerCase() === e.word.toLowerCase())) return;
-    const w = mk({word: e.word, pos: e.pos, meaning: e.meaning.replace(/^\(EN\) /, ''), example: e.example, note: 'Từ tài liệu'});
+    const w = mk({word: e.word, pos: e.pos, ipa: e.ipa, meaning: e.meaning.replace(/^\(EN\) /, ''), example: e.example, note: 'Từ tài liệu'});
     db.words.push(w); added.push(w);
   });
   save();
