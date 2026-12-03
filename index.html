@@ -221,10 +221,23 @@ function save(){ db.updatedAt = Date.now(); localStorage.setItem(KEY, JSON.strin
 // ---------- ĐỒNG BỘ ĐÁM MÂY (Firebase, xem script module cuối trang) ----------
 let cloudTimer = null;
 window.localStamp = () => db.updatedAt || 0;
-window.applyCloud = remote => {
-  db = {words: Array.isArray(remote.words) ? remote.words : [], daily: remote.daily || {}, updatedAt: remote.updatedAt || Date.now()};
+window.getDb = () => db;
+// Gộp dữ liệu máy này với đám mây theo từng từ (không ghi đè). Trả về true nếu danh sách từ thay đổi.
+window.mergeCloud = remote => {
+  const local = db;
+  const map = new Map();
+  for (const w of (Array.isArray(remote.words) ? remote.words : [])) map.set(String(w.word).toLowerCase(), w);
+  for (const w of local.words) {
+    const k = String(w.word).toLowerCase();
+    const r = map.get(k);
+    if (!r || (w.right + w.wrong) > (r.right + r.wrong)) map.set(k, w); // giữ bản đã ôn nhiều hơn
+  }
+  const daily = {...(local.daily || {})};
+  for (const [d, c] of Object.entries(remote.daily || {})) daily[d] = Math.max(daily[d] || 0, c);
+  const changed = map.size !== local.words.length;
+  db = {words: [...map.values()], daily, updatedAt: Date.now()};
   localStorage.setItem(KEY, JSON.stringify(db));
-  location.reload();
+  return changed;
 };
 function scheduleCloud(){
   if (!window.cloudSignedIn || !window.fbPush) return;
@@ -1008,12 +1021,13 @@ onAuthStateChanged(auth, async u => {
   try {
     const snap = await getDoc(userDoc(u.uid));
     const remote = snap.exists() ? snap.data() : null;
-    if (remote && (remote.updatedAt || 0) > window.localStamp()) {
-      window.applyCloud(remote);
-      return;
+    if (remote) {
+      const changed = window.mergeCloud(remote); // gộp, không ghi đè
+      await pushNow(window.getDb());
+      if (changed) { location.reload(); return; }
+    } else {
+      await pushNow(window.getDb());
     }
-    const local = JSON.parse(localStorage.getItem('hoc-tieng-anh-v1'));
-    await pushNow({words: local.words, daily: local.daily, updatedAt: window.localStamp() || Date.now()});
     setMsg('Đã đồng bộ ✓ ' + (u.email || ''));
   } catch (e) {
     setMsg('Lỗi đồng bộ: ' + e.message);
@@ -1025,7 +1039,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !user) return;
   try {
     const snap = await getDoc(userDoc(user.uid));
-    if (snap.exists() && (snap.data().updatedAt || 0) > window.localStamp()) window.applyCloud(snap.data());
+    if (snap.exists() && window.mergeCloud(snap.data())) location.reload();
   } catch (e) { /* bỏ qua, lần sau thử lại */ }
 });
 </script>
