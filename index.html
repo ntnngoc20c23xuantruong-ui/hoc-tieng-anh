@@ -59,7 +59,14 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
   header h1{font-size:17px}
   #dueBadge{font-size:12px}
 }
+.hidden{display:none!important}
+.doc-table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}
+.doc-table td{border-bottom:1px solid var(--line);padding:6px 4px;vertical-align:top}
+.doc-table input[type=text]{padding:6px;font-size:14px}
+.doc-table .src{font-size:11px;color:var(--muted)}
 </style>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 </head>
 <body>
 
@@ -116,6 +123,22 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
       <p class="muted">Mỗi dòng một từ, các phần ngăn cách bằng dấu <b>|</b> &nbsp;→&nbsp; <i>từ | nghĩa | câu ví dụ</i></p>
       <textarea id="bulk" placeholder="improve | cải thiện | I want to improve my English."></textarea>
       <div class="row" style="margin-top:8px"><button class="btn" onclick="bulkAdd()">Thêm vào danh sách</button></div>
+    </div>
+
+    <div class="panel">
+      <h3 style="margin-top:0">📥 Tải tài liệu lên (tự tách từ)</h3>
+      <p class="muted">Chọn file <b>.txt, .docx, .pdf, .md, .csv</b>, hoặc dán nội dung vào ô dưới. Từ nào trong tài liệu đã có nghĩa và ví dụ thì giữ nguyên. Từ nào thiếu thì app lấy câu trong tài liệu làm ví dụ và tra nghĩa miễn phí.</p>
+      <input type="file" id="docFile" accept=".txt,.md,.csv,.docx,.pdf" onchange="loadDoc(this)">
+      <div class="row" style="margin-top:8px">
+        <input id="docLink" placeholder="Hoặc dán link trang web (nhiều trang sẽ chặn, khi đó hãy copy nội dung dán vào ô dưới)" style="flex:1">
+        <button class="btn ghost" onclick="loadLink()">Tải link</button>
+      </div>
+      <textarea id="docText" placeholder="Dán nội dung tài liệu vào đây" style="margin-top:8px;min-height:120px"></textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="btn" onclick="analyzeDoc()">Phân tích</button>
+        <span id="docMsg" class="muted"></span>
+      </div>
+      <div id="docPreview"></div>
     </div>
 
     <div class="panel">
@@ -680,6 +703,178 @@ function renderStats(){
   $('#hard').innerHTML = hard.length
     ? hard.map(x => `<div class="item"><span><b>${esc(x.word)}</b> ${x.ipa ? `<span class="ipa">${esc(x.ipa)}</span>` : ''} — ${esc(x.meaning)}</span><span class="muted">sai ${x.wrong} lần</span></div>`).join('')
     : '<p class="sub">Chưa có dữ liệu.</p>';
+}
+
+// ---------- TẢI TÀI LIỆU LÊN ----------
+let docEntries = [];
+const STOP = new Set(('the and for are but not you all can had her was one our out has have this that with from they will would ' +
+  'there their what about which when make like time just know take into year your good some could them see other than then now ' +
+  'look only come its over think also back after use two how work first well way even new want because any these give day most ' +
+  'was were been being does did done its also more very much many such each both few own same here where who whom whose why ' +
+  'while until upon onto within without across along among though although since unless whether yet still ever never always ' +
+  'often said says say get got goes going went gone make made may might must shall should would will let lets put puts').split(/\s+/));
+
+function setDocMsg(t){ $('#docMsg').textContent = t; }
+function isEnglishTerm(s){ return /^[A-Za-z][A-Za-z' -]*$/.test(s) && s.trim().split(/\s+/).length <= 4; }
+
+async function loadDoc(input){
+  const f = input.files[0];
+  if (!f) return;
+  const name = f.name.toLowerCase();
+  setDocMsg('Đang đọc file...');
+  try {
+    let text;
+    if (name.endsWith('.pdf')) text = await readPdf(f);
+    else if (name.endsWith('.docx')) text = await readDocx(f);
+    else text = await f.text();
+    $('#docText').value = text;
+    setDocMsg('Đã đọc file. Bấm "Phân tích".');
+  } catch (e) { setDocMsg('Không đọc được file này: ' + e.message); }
+  input.value = '';
+}
+async function readPdf(f){
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+  const pdf = await pdfjsLib.getDocument({data: await f.arrayBuffer()}).promise;
+  const out = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const c = await (await pdf.getPage(p)).getTextContent();
+    out.push(c.items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join(''));
+  }
+  return out.join('\n');
+}
+async function readDocx(f){
+  const r = await mammoth.convertToHtml({arrayBuffer: await f.arrayBuffer()});
+  const doc = new DOMParser().parseFromString(r.value, 'text/html');
+  const lines = [];
+  doc.body.querySelectorAll('p,li,tr').forEach(el => {
+    if (el.tagName === 'TR') lines.push([...el.children].map(c => c.textContent.trim()).join(' | '));
+    else if (!el.closest('table')) lines.push(el.textContent.trim());
+  });
+  return lines.join('\n');
+}
+async function loadLink(){
+  const u = $('#docLink').value.trim();
+  if (!u) return;
+  setDocMsg('Đang tải trang...');
+  try {
+    const r = await fetch(u);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = new DOMParser().parseFromString(await r.text(), 'text/html');
+    d.querySelectorAll('script,style,nav,footer,header').forEach(e => e.remove());
+    $('#docText').value = (d.body.innerText || '').replace(/\n\s*\n+/g, '\n');
+    setDocMsg('Đã tải trang. Bấm "Phân tích".');
+  } catch (e) {
+    setDocMsg('Trang này chặn việc tải tự động. Hãy mở trang, copy nội dung rồi dán vào ô bên dưới.');
+  }
+}
+
+// Tách từ: ưu tiên dòng có dạng "từ | nghĩa | ví dụ", sau đó lấy các từ mới trong đoạn văn
+function parseDoc(text){
+  const entries = [];
+  const known = new Set(db.words.map(w => w.word.toLowerCase()));
+  const used = new Set();
+  const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean);
+  for (const line of lines) {
+    const cols = line.split(/\s*\|\s*|\t/).map(s => s.trim()).filter(Boolean);
+    if (cols.length >= 2 && isEnglishTerm(cols[0]) && !used.has(cols[0].toLowerCase())) {
+      used.add(cols[0].toLowerCase());
+      entries.push({word: cols[0], meaning: cols[1], example: cols[2] || '', src: 'tài liệu', sel: true});
+      continue;
+    }
+    const m = line.match(/^([A-Za-z][A-Za-z' -]{1,40}?)\s+[-–:]\s+(.+)$/);
+    if (m && isEnglishTerm(m[1]) && !used.has(m[1].toLowerCase())) {
+      used.add(m[1].toLowerCase());
+      entries.push({word: m[1].trim(), meaning: m[2].trim(), example: '', src: 'tài liệu', sel: true});
+    }
+  }
+  // Từ mới trong đoạn văn
+  // Chỉ lấy câu tiếng Anh (bỏ dòng có tiếng Việt có dấu và dòng dạng bảng "từ | nghĩa")
+  const isVi = s => /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(s);
+  const sentences = text.split(/(?<=[.!?])\s+|\n/).map(s => s.trim())
+    .filter(s => /[A-Za-z]/.test(s) && !isVi(s) && !s.includes('|'));
+  const counts = {};
+  sentences.forEach(s => (s.match(/[A-Za-z]+(?:'[a-z]+)?/g) || []).forEach(t => {
+    const k = t.toLowerCase();
+    if (k.length < 4 || STOP.has(k)) return;
+    counts[k] = (counts[k] || 0) + 1;
+  }));
+  const freeWords = Object.keys(counts).filter(k => !known.has(k) && !used.has(k))
+    .sort((a, b) => counts[b] - counts[a]).slice(0, 60);
+  freeWords.forEach(k => entries.push({word: k, meaning: '', example: '', src: 'từ đoạn văn', sel: false}));
+  // Từ thiếu ví dụ: lấy câu đầu tiên trong tài liệu có chứa từ đó
+  entries.forEach(e => {
+    if (e.example) return;
+    const re = new RegExp('\\b' + escRe(e.word) + '\\b', 'i');
+    const s = sentences.find(x => re.test(x));
+    if (s && s.length <= 300) e.example = s;
+  });
+  return entries.filter(e => !known.has(e.word.toLowerCase()));
+}
+
+function analyzeDoc(){
+  const text = $('#docText').value;
+  if (!text.trim()) { setDocMsg('Hãy tải file hoặc dán nội dung trước.'); return; }
+  docEntries = parseDoc(text);
+  if (!docEntries.length) { setDocMsg('Không tìm thấy từ mới nào trong tài liệu.'); $('#docPreview').innerHTML = ''; return; }
+  setDocMsg(`Tìm thấy ${docEntries.length} từ. Kiểm tra lại rồi bấm "Thêm đã chọn".`);
+  renderPreview();
+}
+function renderPreview(){
+  const rows = docEntries.map((e, i) => `
+    <tr>
+      <td><input type="checkbox" ${e.sel ? 'checked' : ''} onchange="docEntries[${i}].sel=this.checked"></td>
+      <td><b>${esc(e.word)}</b><div class="src">${esc(e.src)}</div></td>
+      <td><input type="text" value="${esc(e.meaning)}" placeholder="nghĩa" oninput="docEntries[${i}].meaning=this.value" style="width:100%"></td>
+      <td><input type="text" value="${esc(e.example)}" placeholder="ví dụ" oninput="docEntries[${i}].example=this.value" style="width:100%"></td>
+    </tr>`).join('');
+  $('#docPreview').innerHTML = `
+    <table class="doc-table">${rows}</table>
+    <div class="row" style="margin-top:10px">
+      <button class="btn ghost" onclick="fillMeanings()">🔍 Tra nghĩa còn thiếu (miễn phí)</button>
+      <button class="btn ok" onclick="addDocEntries()">➕ Thêm đã chọn</button>
+      <button class="btn bad small" onclick="docEntries=[];$('#docPreview').innerHTML=''">Hủy</button>
+    </div>`;
+}
+async function translateVi(word){
+  try {
+    const r = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(word) + '&langpair=en%7Cvi');
+    const d = await r.json();
+    return (d.responseData && d.responseData.translatedText) || '';
+  } catch (e) { return ''; }
+}
+async function englishDefinition(word){
+  try {
+    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word.toLowerCase()));
+    if (!r.ok) return '';
+    const d = await r.json();
+    return d[0].meanings[0].definitions[0].definition;
+  } catch (e) { return ''; }
+}
+async function fillMeanings(){
+  const todo = docEntries.filter(e => !e.meaning.trim());
+  for (let i = 0; i < todo.length; i++) {
+    setDocMsg(`Đang tra nghĩa ${i+1}/${todo.length}: ${todo[i].word}`);
+    let m = await translateVi(todo[i].word);
+    if (m && m.toLowerCase() !== todo[i].word.toLowerCase()) todo[i].meaning = m;
+    else todo[i].meaning = '(EN) ' + (await englishDefinition(todo[i].word) || 'chưa có nghĩa');
+  }
+  setDocMsg('Đã tra xong. Kiểm tra lại nghĩa rồi bấm "Thêm đã chọn".');
+  renderPreview();
+}
+function addDocEntries(){
+  const chosen = docEntries.filter(e => e.sel && e.word.trim());
+  if (!chosen.length) { setDocMsg('Chưa chọn từ nào.'); return; }
+  const added = [];
+  chosen.forEach(e => {
+    if (db.words.some(x => x.word.toLowerCase() === e.word.toLowerCase())) return;
+    const w = mk({word: e.word, meaning: e.meaning.replace(/^\(EN\) /, ''), example: e.example, note: 'Từ tài liệu'});
+    db.words.push(w); added.push(w);
+  });
+  save();
+  docEntries = []; $('#docPreview').innerHTML = ''; $('#docText').value = '';
+  setDocMsg(`Đã thêm ${added.length} từ. Đang lấy IPA...`);
+  renderWords();
+  (async () => { for (const w of added) await ensureIPA(w); setDocMsg(`Đã thêm ${added.length} từ, đã lấy IPA.`); renderWords(); })();
 }
 
 document.addEventListener('keydown', e => {
