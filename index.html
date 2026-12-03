@@ -585,7 +585,9 @@ const QTITLE = {abcd: 'Chọn câu đặt đúng ngữ pháp', tf: 'Câu này đ
 const QLET = ['A', 'B', 'C', 'D'];
 function renderQuiz(){
   const c = quizCur, w = c.w;
-  let h = renderQuizHeader() + `<p class="sub">${QTITLE[c.type]} · <b>${esc(w.word)}</b>${w.pos ? ` <span class="tag">${esc(w.pos)}</span>` : ''}</p>`;
+  // Ở dạng điền từ không ghi từ đáp án lên tiêu đề, để khỏi lộ đáp án
+  const headWord = c.type === 'blank' ? '' : `<b>${esc(w.word)}</b>${w.pos ? ` <span class="tag">${esc(w.pos)}</span>` : ''}`;
+  let h = renderQuizHeader() + `<p class="sub">${QTITLE[c.type]}${headWord ? ' · ' + headWord : ''}</p>`;
   if (c.type === 'tf') {
     h += `<div class="big" style="font-size:22px;line-height:1.7">${esc(c.text)}</div>`;
     if (!c.done) h += `<div class="row" style="justify-content:center;margin-top:12px">
