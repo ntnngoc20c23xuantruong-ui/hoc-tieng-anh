@@ -203,7 +203,7 @@ let lastRec = null; // đường dẫn âm thanh ghi giọng bạn lần gần n
 
 function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 function mk(o){
-  return {id: uid(), word: String(o.word||'').trim(), meaning: String(o.meaning||'').trim(),
+  return {id: uid(), word: String(o.word||'').trim(), pos: String(o.pos||'').trim(), meaning: String(o.meaning||'').trim(),
     example: String(o.example||'').trim(), note: String(o.note||'').trim(), ipa: String(o.ipa||'').trim(),
     box: 1, due: Date.now(), right: 0, wrong: 0};
 }
@@ -714,6 +714,7 @@ const STOP = new Set(('the and for are but not you all can had her was one our o
   'while until upon onto within without across along among though although since unless whether yet still ever never always ' +
   'often said says say get got goes going went gone make made may might must shall should would will let lets put puts').split(/\s+/));
 
+const POS_RE = /^(n|v|adj|adv|prep|conj|pron|det|interj|phr|noun|verb|adjective|adverb|preposition|conjunction|pronoun|determiner|exclamation|phrase)\.?$/i;
 function setDocMsg(t){ $('#docMsg').textContent = t; }
 function isEnglishTerm(s){ return /^[A-Za-z][A-Za-z' -]*$/.test(s) && s.trim().split(/\s+/).length <= 4; }
 
@@ -784,40 +785,26 @@ function parseDoc(text){
   const known = new Set(db.words.map(w => w.word.toLowerCase()));
   const used = new Set();
   const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean);
+  // Chỉ nhận dòng dạng: từ | loại từ | nghĩa | ví dụ   hoặc   từ | nghĩa | ví dụ
   for (const line of lines) {
-    const cols = line.split(/\s*\|\s*|\t/).map(s => s.trim()).filter(Boolean);
-    if (cols.length >= 2 && isEnglishTerm(cols[0]) && !used.has(cols[0].toLowerCase())) {
-      used.add(cols[0].toLowerCase());
-      entries.push({word: cols[0], meaning: cols[1], example: cols[2] || '', src: 'tài liệu', sel: true});
-      continue;
+    if (/_{3,}|…|\.{3}/.test(line)) continue; // bỏ các dòng bài tập có chỗ trống
+    let cols = line.split(/\s*\|\s*|\t/).map(s => s.trim()).filter(Boolean);
+    if (cols.length < 2) {
+      const m = line.match(/^([A-Za-z][A-Za-z' -]{1,40}?)\s+[-–:]\s+(.+)$/);
+      if (!m) continue;
+      cols = [m[1], m[2]];
     }
-    const m = line.match(/^([A-Za-z][A-Za-z' -]{1,40}?)\s+[-–:]\s+(.+)$/);
-    if (m && isEnglishTerm(m[1]) && !used.has(m[1].toLowerCase())) {
-      used.add(m[1].toLowerCase());
-      entries.push({word: m[1].trim(), meaning: m[2].trim(), example: '', src: 'tài liệu', sel: true});
-    }
+    const word = cols[0];
+    const key = word.toLowerCase();
+    if (!isEnglishTerm(word) || /[.?!,;]/.test(word) || used.has(key) || known.has(key)) continue;
+    let pos = '', meaning = '', example = '';
+    if (cols.length >= 3 && POS_RE.test(cols[1])) { pos = cols[1]; meaning = cols[2]; example = cols[3] || ''; }
+    else { meaning = cols[1]; example = cols[2] || ''; }
+    if (!meaning) continue;
+    used.add(key);
+    entries.push({word, pos, meaning, example, src: 'tài liệu', sel: true});
   }
   // Từ mới trong đoạn văn
-  // Chỉ lấy câu tiếng Anh (bỏ dòng có tiếng Việt có dấu và dòng dạng bảng "từ | nghĩa")
-  const isVi = s => /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(s);
-  const sentences = text.split(/(?<=[.!?])\s+|\n/).map(s => s.trim())
-    .filter(s => /[A-Za-z]/.test(s) && !isVi(s) && !s.includes('|'));
-  const counts = {};
-  sentences.forEach(s => (s.match(/[A-Za-z]+(?:'[a-z]+)?/g) || []).forEach(t => {
-    const k = t.toLowerCase();
-    if (k.length < 4 || STOP.has(k)) return;
-    counts[k] = (counts[k] || 0) + 1;
-  }));
-  const freeWords = Object.keys(counts).filter(k => !known.has(k) && !used.has(k))
-    .sort((a, b) => counts[b] - counts[a]).slice(0, 60);
-  freeWords.forEach(k => entries.push({word: k, meaning: '', example: '', src: 'từ đoạn văn', sel: false}));
-  // Từ thiếu ví dụ: lấy câu đầu tiên trong tài liệu có chứa từ đó
-  entries.forEach(e => {
-    if (e.example) return;
-    const re = new RegExp('\\b' + escRe(e.word) + '\\b', 'i');
-    const s = sentences.find(x => re.test(x));
-    if (s && s.length <= 300) e.example = s;
-  });
   return entries.filter(e => !known.has(e.word.toLowerCase()));
 }
 
@@ -833,13 +820,14 @@ function renderPreview(){
   const rows = docEntries.map((e, i) => `
     <tr>
       <td><input type="checkbox" ${e.sel ? 'checked' : ''} onchange="docEntries[${i}].sel=this.checked"></td>
-      <td><b>${esc(e.word)}</b><div class="src">${esc(e.src)}</div></td>
+      <td><b>${esc(e.word)}</b> <span class="tag">${esc(e.pos || '?')}</span><div class="src">${esc(e.src)}</div></td>
       <td><input type="text" value="${esc(e.meaning)}" placeholder="nghĩa" oninput="docEntries[${i}].meaning=this.value" style="width:100%"></td>
       <td><input type="text" value="${esc(e.example)}" placeholder="ví dụ" oninput="docEntries[${i}].example=this.value" style="width:100%"></td>
     </tr>`).join('');
   $('#docPreview').innerHTML = `
     <table class="doc-table">${rows}</table>
     <div class="row" style="margin-top:10px">
+      <button class="btn ghost" onclick="fillFromAPI()">📚 Lấy loại từ & ví dụ từ API</button>
       <button class="btn ghost" onclick="fillMeanings()">🔍 Tra nghĩa còn thiếu (miễn phí)</button>
       <button class="btn ok" onclick="addDocEntries()">➕ Thêm đã chọn</button>
       <button class="btn bad small" onclick="docEntries=[];$('#docPreview').innerHTML=''">Hủy</button>
@@ -871,13 +859,35 @@ async function fillMeanings(){
   setDocMsg('Đã tra xong. Kiểm tra lại nghĩa rồi bấm "Thêm đã chọn".');
   renderPreview();
 }
+// Lấy loại từ và ví dụ từ dictionaryapi.dev cho các từ còn thiếu (không thêm từ mới)
+async function fillFromAPI(){
+  const todo = docEntries.filter(e => !e.pos || !e.example);
+  for (let i = 0; i < todo.length; i++) {
+    setDocMsg(`Đang lấy từ API ${i+1}/${todo.length}: ${todo[i].word}`);
+    try {
+      const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(todo[i].word.toLowerCase()));
+      if (!r.ok) continue;
+      const d = await r.json();
+      const meanings = d[0].meanings || [];
+      if (!todo[i].pos && meanings[0]) todo[i].pos = meanings[0].partOfSpeech || '';
+      if (!todo[i].example) {
+        for (const m of meanings) {
+          const ex = (m.definitions || []).map(x => x.example).find(Boolean);
+          if (ex) { todo[i].example = ex; break; }
+        }
+      }
+    } catch (e) {}
+  }
+  setDocMsg('Đã lấy xong. Kiểm tra lại rồi bấm "Thêm đã chọn".');
+  renderPreview();
+}
 function addDocEntries(){
   const chosen = docEntries.filter(e => e.sel && e.word.trim());
   if (!chosen.length) { setDocMsg('Chưa chọn từ nào.'); return; }
   const added = [];
   chosen.forEach(e => {
     if (db.words.some(x => x.word.toLowerCase() === e.word.toLowerCase())) return;
-    const w = mk({word: e.word, meaning: e.meaning.replace(/^\(EN\) /, ''), example: e.example, note: 'Từ tài liệu'});
+    const w = mk({word: e.word, pos: e.pos, meaning: e.meaning.replace(/^\(EN\) /, ''), example: e.example, note: 'Từ tài liệu'});
     db.words.push(w); added.push(w);
   });
   save();
