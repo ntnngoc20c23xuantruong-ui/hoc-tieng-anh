@@ -748,7 +748,65 @@ const POS_BLOCK = /^(n|v|adj|adv|prep|conj|pron|det|interj|phr)(\s*\/\s*(n|v|adj
 const hasViAccent = s => /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(s);
 
 // Tài liệu xuất từ Google Docs: mỗi ô một dòng. Khối gồm: từ, phiên âm (/.../), loại từ, nghĩa, câu ví dụ, biểu tượng.
+// Bộ đọc mới: neo theo dòng phiên âm /.../. Mỗi mục: từ, (phiên âm), loại từ, nghĩa, câu ví dụ, biểu tượng.
+// Đọc được cả loại từ ghép (n/v, adj phr, v (past)...), nhiều phiên âm, dòng "= đồng nghĩa" và dừng khi gặp phần bài tập.
+let docIssues = [];
+const POS_START = /^((?:n|v|adj|adv|prep|conj|pron|det|interj|idiom|structure)(?:\s*\/\s*(?:n|v|adj|adv|prep|conj|pron|det|interj|idiom))*(?:\s+phr)?(?:\s*\((?:past|pp|[a-z ]+)\))?)(?:\s+(.*))?$/i;
 function parseBlocks(lines){
+  const out = [];
+  docIssues = [];
+  const isIpa = l => l.startsWith('/');
+  const hasLatin = l => /[A-Za-z]/.test(l);
+  const isEmojiOnly = l => !/[A-Za-z0-9À-ỹ]/.test(l);
+  const isExample = l => hasLatin(l) && /\s/.test(l) && !hasViAccent(l) && !POS_START.test(l) && (/[.!?]$/.test(l) || (/^[A-Z]/.test(l) && l.split(/\s+/).length >= 3));
+  // "Học kỳ: We have exams at the end of every term." → nghĩa "Học kỳ", ví dụ là câu tiếng Anh
+  const splitInline = l => {
+    const m = l.match(/^([^:]+):\s+([A-Z][^:]*[.!?])\s*$/);
+    return m && hasViAccent(m[1]) && !hasViAccent(m[2]) ? { label: m[1].trim(), en: m[2] } : null;
+  };
+  let stop = lines.findIndex(l => /^\d+\.\s/.test(l));
+  if (stop < 0) stop = lines.length;
+  let i = 0, prevEnd = 0;
+  while (i < stop) {
+    if (!isIpa(lines[i])) { i++; continue; }
+    const win = lines.slice(prevEnd, i);
+    const wordLines = win.filter(l => !l.startsWith('=') && hasLatin(l));
+    let word = (wordLines[wordLines.length - 1] || '').replace(/\s+/g, ' ').trim();
+    if (word.includes('=')) word = word.split('=')[0].trim();
+    let j = i;
+    const ipa = [];
+    while (j < stop && isIpa(lines[j])) ipa.push(lines[j++]);
+    let pos = '';
+    if (j < stop) {
+      const m = lines[j].match(POS_START);
+      if (m) { pos = m[1].replace(/\s+/g, ' ').trim(); if (m[2]) lines[j] = m[2]; else j++; }
+    }
+    const meaning = [];
+    let example = '';
+    while (j < stop && !isIpa(lines[j]) && !isExample(lines[j])) {
+      // dừng nếu dòng hiện tại là từ của mục kế tiếp (ngay trước một dòng phiên âm)
+      const nextIsIpa = isIpa(lines[j + 1] || '') || (lines[j + 1] || '').startsWith('=') && isIpa(lines[j + 2] || '');
+      if (nextIsIpa && meaning.length) break;
+      const line = lines[j].replace(/^[•\-\s]+/, '');
+      const inl = splitInline(line);
+      if (inl) { meaning.push(inl.label); if (!example) example = inl.en; }
+      else if (!isEmojiOnly(line)) meaning.push(line);
+      j++;
+    }
+    if (j < stop && isExample(lines[j])) { example = lines[j]; j++; }
+    if (j < stop && isEmojiOnly(lines[j])) j++;
+    prevEnd = j;
+    if (word && isEnglishTerm(word) && meaning.length) {
+      out.push({word, pos, ipa: ipa.join(' '), meaning: meaning.join('; '), example, src: 'tài liệu', sel: true});
+    } else {
+      docIssues.push((word || '?') + (meaning.length ? '' : ' (thiếu nghĩa)'));
+    }
+    i = j;
+  }
+  const seen = new Set();
+  return out.filter(e => { const k = e.word.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+function parseBlocksOld(lines){
   const out = [];
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].startsWith('/')) continue;
