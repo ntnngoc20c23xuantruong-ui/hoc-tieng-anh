@@ -64,6 +64,7 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .doc-table td{border-bottom:1px solid var(--line);padding:6px 4px;vertical-align:top}
 .doc-table input[type=text]{padding:6px;font-size:14px}
 .doc-table .src{font-size:11px;color:var(--muted)}
+#syncBar{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px;flex-wrap:wrap}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
@@ -73,6 +74,8 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 <header>
   <h1>📚 Học tiếng Anh của tôi</h1>
   <span id="dueBadge"></span>
+  <div id="syncBar"><span id="syncMsg" class="muted">Chưa đăng nhập</span>
+    <button class="btn ghost small" id="syncBtn" onclick="window.fbToggle && window.fbToggle()">🔐 Đăng nhập Google</button></div>
 </header>
 
 <nav>
@@ -214,7 +217,20 @@ function load(){
   localStorage.setItem(KEY, JSON.stringify(d));
   return d;
 }
-function save(){ localStorage.setItem(KEY, JSON.stringify(db)); updateDue(); }
+function save(){ db.updatedAt = Date.now(); localStorage.setItem(KEY, JSON.stringify(db)); updateDue(); scheduleCloud(); }
+// ---------- ĐỒNG BỘ ĐÁM MÂY (Firebase, xem script module cuối trang) ----------
+let cloudTimer = null;
+window.localStamp = () => db.updatedAt || 0;
+window.applyCloud = remote => {
+  db = {words: Array.isArray(remote.words) ? remote.words : [], daily: remote.daily || {}, updatedAt: remote.updatedAt || Date.now()};
+  localStorage.setItem(KEY, JSON.stringify(db));
+  location.reload();
+};
+function scheduleCloud(){
+  if (!window.cloudSignedIn || !window.fbPush) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(() => window.fbPush(db), 1500);
+}
 function esc(s){ return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function jsa(s){ return JSON.stringify(String(s)).replace(/"/g, '&quot;'); } // đưa chuỗi an toàn vào onclick
 function escRe(s){ return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -944,6 +960,74 @@ document.addEventListener('keydown', e => {
 });
 
 show('flash');
+</script>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getFirestore, doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+
+const app = initializeApp({
+  apiKey: 'AIzaSyBCIM6AVBebRnPfTxMCqQ1O-MEA9jrqook',
+  authDomain: 'ngoc-28bbb.firebaseapp.com',
+  projectId: 'ngoc-28bbb',
+  storageBucket: 'ngoc-28bbb.firebasestorage.app',
+  messagingSenderId: '373692016047',
+  appId: '1:373692016047:web:a487e5a052f42db32afb5a'
+});
+const auth = getAuth(app);
+const fdb = getFirestore(app);
+const provider = new GoogleAuthProvider();
+let user = null;
+
+const setMsg = t => { const el = document.getElementById('syncMsg'); if (el) el.textContent = t; };
+const setBtn = t => { const el = document.getElementById('syncBtn'); if (el) el.textContent = t; };
+const userDoc = uid => doc(fdb, 'users', uid);
+
+async function pushNow(data){
+  await setDoc(userDoc(user.uid), {words: data.words, daily: data.daily, updatedAt: data.updatedAt || Date.now()});
+}
+
+window.fbPush = data => {
+  if (!user) return;
+  setMsg('Đang lưu lên đám mây...');
+  pushNow(data).then(() => setMsg('Đã đồng bộ ✓ ' + (user.email || ''))).catch(e => setMsg('Lỗi lưu: ' + e.message));
+};
+
+window.fbToggle = () => {
+  if (user) return signOut(auth);
+  return signInWithPopup(auth, provider).catch(e => setMsg('Đăng nhập lỗi: ' + e.message));
+};
+
+onAuthStateChanged(auth, async u => {
+  user = u;
+  window.cloudSignedIn = !!u;
+  if (!u) { setMsg('Chưa đăng nhập: dữ liệu chỉ lưu trên máy này'); setBtn('🔐 Đăng nhập Google'); return; }
+  setBtn('Đăng xuất');
+  setMsg('Đang đồng bộ...');
+  try {
+    const snap = await getDoc(userDoc(u.uid));
+    const remote = snap.exists() ? snap.data() : null;
+    if (remote && (remote.updatedAt || 0) > window.localStamp()) {
+      window.applyCloud(remote);
+      return;
+    }
+    const local = JSON.parse(localStorage.getItem('hoc-tieng-anh-v1'));
+    await pushNow({words: local.words, daily: local.daily, updatedAt: window.localStamp() || Date.now()});
+    setMsg('Đã đồng bộ ✓ ' + (u.email || ''));
+  } catch (e) {
+    setMsg('Lỗi đồng bộ: ' + e.message);
+  }
+});
+
+// Khi quay lại tab/điện thoại, kiểm tra xem máy khác có dữ liệu mới hơn không
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !user) return;
+  try {
+    const snap = await getDoc(userDoc(user.uid));
+    if (snap.exists() && (snap.data().updatedAt || 0) > window.localStamp()) window.applyCloud(snap.data());
+  } catch (e) { /* bỏ qua, lần sau thử lại */ }
+});
 </script>
 </body>
 </html>
