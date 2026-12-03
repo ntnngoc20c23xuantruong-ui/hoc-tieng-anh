@@ -715,6 +715,37 @@ const STOP = new Set(('the and for are but not you all can had her was one our o
   'often said says say get got goes going went gone make made may might must shall should would will let lets put puts').split(/\s+/));
 
 const POS_RE = /^(n|v|adj|adv|prep|conj|pron|det|interj|phr|noun|verb|adjective|adverb|preposition|conjunction|pronoun|determiner|exclamation|phrase)\.?$/i;
+const POS_BLOCK = /^(n|v|adj|adv|prep|conj|pron|det|interj|phr)(\s*\/\s*(n|v|adj|adv|prep|conj|pron|det|interj|phr))*\.?$/i;
+const hasViAccent = s => /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(s);
+
+// Tài liệu xuất từ Google Docs: mỗi ô một dòng. Khối gồm: từ, phiên âm (/.../), loại từ, nghĩa, câu ví dụ, biểu tượng.
+function parseBlocks(lines){
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith('/')) continue;
+    if (i > 0 && lines[i-1].startsWith('/')) continue; // dòng phụ của phiên âm
+    let wi = i - 1;
+    if (wi >= 0 && lines[wi].startsWith('=')) wi--; // dòng "= đồng nghĩa"
+    const word = (lines[wi] || '').replace(/\s+/g, ' ').trim();
+    let k = i + 1;
+    while (k < lines.length && k < i + 4 && !POS_BLOCK.test(lines[k])) k++;
+    if (k >= lines.length || !POS_BLOCK.test(lines[k])) continue;
+    const pos = lines[k];
+    const meaning = [];
+    let example = '';
+    for (let j = k + 1; j < lines.length && j < k + 6; j++) {
+      const L = lines[j];
+      if (/^[A-Z]/.test(L) && /[.!?'"]$/.test(L) && L.split(/\s+/).length >= 3 && !hasViAccent(L)) { example = L; break; }
+      if ((lines[j + 1] || '').startsWith('/')) break; // dòng này là từ kế tiếp
+      if (/[A-Za-zÀ-ỹ]/.test(L)) meaning.push(L.replace(/^[•\-\s]+/, ''));
+    }
+    if (!word || !isEnglishTerm(word) || !meaning.length) continue;
+    out.push({word, pos, meaning: meaning.join('; '), example, src: 'tài liệu', sel: true});
+  }
+  // bỏ từ trùng trong cùng tài liệu
+  const seen = new Set();
+  return out.filter(e => { const k = e.word.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
+}
 function setDocMsg(t){ $('#docMsg').textContent = t; }
 function isEnglishTerm(s){ return /^[A-Za-z][A-Za-z' -]*$/.test(s) && s.trim().split(/\s+/).length <= 4; }
 
@@ -785,6 +816,9 @@ function parseDoc(text){
   const known = new Set(db.words.map(w => w.word.toLowerCase()));
   const used = new Set();
   const lines = text.split(/\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.some(l => l.startsWith('/'))) {
+    return parseBlocks(lines).filter(e => !known.has(e.word.toLowerCase()));
+  }
   // Chỉ nhận dòng dạng: từ | loại từ | nghĩa | ví dụ   hoặc   từ | nghĩa | ví dụ
   for (const line of lines) {
     if (/_{3,}|…|\.{3}/.test(line)) continue; // bỏ các dòng bài tập có chỗ trống
