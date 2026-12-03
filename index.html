@@ -753,18 +753,28 @@ async function readDocx(f){
   return lines.join('\n');
 }
 async function loadLink(){
-  const u = $('#docLink').value.trim();
+  let u = $('#docLink').value.trim();
   if (!u) return;
-  setDocMsg('Đang tải trang...');
+  const g = u.match(/docs\.google\.com\/document\/d\/([\w-]+)/);
+  if (g) u = 'https://docs.google.com/document/d/' + g[1] + '/export?format=txt';
+  setDocMsg('Đang tải...');
+  const gdocHelp = 'Google Docs chặn tải trực tiếp. Cách dễ nhất: trong Google Docs chọn Tệp → Tải xuống → Văn bản thuần (.txt), rồi bấm "Chọn tệp" ở trên và chọn file vừa tải.';
   try {
     const r = await fetch(u);
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = new DOMParser().parseFromString(await r.text(), 'text/html');
-    d.querySelectorAll('script,style,nav,footer,header').forEach(e => e.remove());
-    $('#docText').value = (d.body.innerText || '').replace(/\n\s*\n+/g, '\n');
-    setDocMsg('Đã tải trang. Bấm "Phân tích".');
+    let text = await r.text();
+    if (/JavaScript không được bật|enable JavaScript|<!doctype html|<html/i.test(text.slice(0, 1000))) {
+      if (g) throw new Error('gdoc');
+      const d = new DOMParser().parseFromString(text, 'text/html');
+      d.querySelectorAll('script,style,nav,footer,header').forEach(e => e.remove());
+      text = (d.body.innerText || '').replace(/\n\s*\n+/g, '\n');
+    }
+    if (!text.trim()) throw new Error('empty');
+    $('#docText').value = text;
+    setDocMsg('Đã tải. Bấm "Phân tích".');
   } catch (e) {
-    setDocMsg('Trang này chặn việc tải tự động. Hãy mở trang, copy nội dung rồi dán vào ô bên dưới.');
+    $('#docText').value = '';
+    setDocMsg(g ? gdocHelp : 'Trang này chặn việc tải tự động. Hãy copy nội dung rồi dán vào ô bên dưới.');
   }
 }
 
