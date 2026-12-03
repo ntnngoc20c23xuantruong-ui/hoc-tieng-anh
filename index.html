@@ -32,6 +32,11 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 .ipa{font-family:"Charis SIL","Doulos SIL","Segoe UI",serif;color:#0f766e;font-size:0.95em}
 .flash{min-height:200px;display:flex;flex-direction:column;justify-content:center;align-items:center;border:2px dashed var(--line);border-radius:14px;padding:20px;cursor:pointer;text-align:center;background:#fbfcff}
 .flash .back{font-size:20px;margin-top:10px;font-weight:600}
+.quiz-opts{display:grid;gap:8px;margin-top:12px}
+.quiz-opt{text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:16px;cursor:pointer}
+.quiz-opt.ok{background:#e8f7ee;border-color:var(--ok)}
+.quiz-opt.bad{background:#fdecec;border-color:var(--bad)}
+.quiz-opt:disabled{cursor:default}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;text-align:center}
 .stat b{font-size:24px;display:block}
@@ -81,6 +86,7 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 <nav>
   <button id="tab-flash" class="active" onclick="show('flash')">🃏 Thẻ lật</button>
   <button id="tab-fill" onclick="show('fill')">✏️ Điền từ</button>
+  <button id="tab-quiz" onclick="show('quiz')">🧩 Trắc nghiệm</button>
   <button id="tab-speak" onclick="show('speak')">🎤 Luyện nói</button>
   <button id="tab-words" onclick="show('words')">📝 Từ vựng</button>
   <button id="tab-stats" onclick="show('stats')">📊 Thống kê</button>
@@ -96,6 +102,10 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
     <div class="panel" id="fillMain"></div>
   </section>
 
+  <section id="sec-quiz" class="hidden">
+    <div class="panel" id="quizMain"></div>
+  </section>
+
   <section id="sec-speak" class="hidden">
     <div class="panel" id="speakMain"></div>
   </section>
@@ -105,6 +115,8 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
       <h3 id="formTitle" style="margin-top:0">Thêm từ mới</h3>
       <label>Từ hoặc cụm từ (tiếng Anh)</label>
       <input id="fWord">
+      <label>Loại từ (n, v, adj, adv... nếu từ có nhiều loại thì ghi kiểu n/v; để trống sẽ tự lấy)</label>
+      <input id="fPos" placeholder="ví dụ: n/v">
       <label>Phiên âm IPA (tự động lấy, hoặc bạn tự sửa)</label>
       <div class="row"><input id="fIpa" placeholder="ví dụ: /ɪmˈpruːv/" style="flex:1">
         <button class="btn ghost" onclick="fillFormIPA()">Tự lấy IPA</button></div>
@@ -112,6 +124,8 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
       <input id="fMeaning">
       <label>Câu ví dụ (nên chứa đúng từ đó, để dùng cho mục Điền từ và Luyện nói)</label>
       <input id="fExample">
+      <label>Câu sai do bạn viết (không bắt buộc; nhiều câu thì cách nhau bằng dấu |). Nếu có, các câu này dùng thay cho câu sai tự tạo trong trắc nghiệm.</label>
+      <input id="fWrongs">
       <label>Ghi chú (không bắt buộc)</label>
       <input id="fNote">
       <input type="hidden" id="fEditId">
@@ -208,6 +222,7 @@ function uid(){ return Date.now().toString(36) + Math.random().toString(36).slic
 function mk(o){
   return {id: uid(), word: String(o.word||'').trim(), pos: String(o.pos||'').trim(), meaning: String(o.meaning||'').trim(),
     example: String(o.example||'').trim(), note: String(o.note||'').trim(), ipa: String(o.ipa||'').trim(),
+    wrongs: Array.isArray(o.wrongs) ? o.wrongs.filter(Boolean) : [], forgot: false,
     box: 1, due: Date.now(), right: 0, wrong: 0};
 }
 function load(){
@@ -263,26 +278,36 @@ function grade(w, ok){
 }
 
 // ---------- PHIÊN ÂM IPA (miễn phí, từ dictionaryapi.dev) ----------
-async function fetchIPA(word){
+const POS_MAP = {noun:'n', verb:'v', adjective:'adj', adverb:'adv', preposition:'prep', conjunction:'conj', pronoun:'pron', interjection:'interj', determiner:'det'};
+// Lấy IPA và loại từ (có thể nhiều loại, ví dụ n/v) từ dictionaryapi.dev
+async function fetchInfo(word){
+  const out = {ipa: '', pos: ''};
   const w = String(word).trim().toLowerCase();
-  if (!w) return '';
+  if (!w) return out;
   try {
     const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
-    if (!r.ok) return '';
+    if (!r.ok) return out;
     const d = await r.json();
+    const poss = [];
     for (const e of d) {
-      if (e.phonetic) return e.phonetic;
-      const p = (e.phonetics || []).map(x => x.text).find(Boolean);
-      if (p) return p;
+      if (!out.ipa) out.ipa = e.phonetic || (e.phonetics || []).map(x => x.text).find(Boolean) || '';
+      for (const m of e.meanings || []) {
+        const p = POS_MAP[m.partOfSpeech] || m.partOfSpeech;
+        if (p && !poss.includes(p)) poss.push(p);
+      }
     }
+    out.pos = poss.join('/');
   } catch (e) {}
-  return '';
+  return out;
 }
-// Lấy IPA cho một từ nếu chưa có (chỉ thử một lần để tránh gọi lặp)
+async function fetchIPA(word){ return (await fetchInfo(word)).ipa; }
+// Lấy IPA và loại từ cho một từ nếu chưa có (chỉ thử một lần để tránh gọi lặp)
 async function ensureIPA(w){
   if (w.ipa || w.ipaTried) return w.ipa || '';
   w.ipaTried = true;
-  w.ipa = await fetchIPA(w.word);
+  const info = await fetchInfo(w.word);
+  w.ipa = info.ipa;
+  if (!w.pos && info.pos) w.pos = info.pos;
   save();
   return w.ipa;
 }
@@ -294,15 +319,17 @@ async function fillFormIPA(){
   else alert('Không tìm thấy IPA cho "' + v + '". Bạn có thể tự nhập vào ô IPA.');
 }
 async function fillAllIPA(){
-  const todo = db.words.filter(w => !w.ipa);
-  if (!todo.length) { alert('Tất cả từ đã có IPA.'); return; }
+  const todo = db.words.filter(w => !w.ipa || !w.pos);
+  if (!todo.length) { alert('Tất cả từ đã có IPA và loại từ.'); return; }
   const msg = $('#ipaMsg');
   let got = 0;
   for (let i = 0; i < todo.length; i++) {
-    msg.textContent = `Đang lấy IPA... ${i+1}/${todo.length}`;
+    msg.textContent = `Đang lấy IPA và loại từ... ${i+1}/${todo.length}`;
     todo[i].ipaTried = true;
-    todo[i].ipa = await fetchIPA(todo[i].word);
-    if (todo[i].ipa) got++;
+    const info = await fetchInfo(todo[i].word);
+    if (!todo[i].ipa) todo[i].ipa = info.ipa;
+    if (!todo[i].pos) todo[i].pos = info.pos;
+    if (info.ipa) got++;
     save();
   }
   msg.textContent = `Xong: lấy được ${got}/${todo.length} từ. Từ nào chưa có, bạn tự nhập ở mục Sửa.`;
@@ -323,7 +350,7 @@ function say(text){
 function playRec(){ if (lastRec) new Audio(lastRec).play(); }
 
 // ---------- ĐIỀU HƯỚNG ----------
-const SECTIONS = ['flash', 'fill', 'speak', 'words', 'stats'];
+const SECTIONS = ['flash', 'fill', 'quiz', 'speak', 'words', 'stats'];
 function show(t){
   SECTIONS.forEach(x => {
     $('#sec-' + x).classList.toggle('hidden', x !== t);
@@ -331,6 +358,7 @@ function show(t){
   });
   if (t === 'flash' && flash.queue.length === 0) startFlash();
   if (t === 'fill') nextFill();
+  if (t === 'quiz' && (!quizCur || quizCur.done)) nextQuiz();
   if (t === 'speak') nextSpeak();
   if (t === 'words') renderWords();
   if (t === 'stats') renderStats();
@@ -368,6 +396,7 @@ function renderFlash(){
     <p class="sub">Thẻ ${flash.i + 1}/${q.length} · Ô nhớ ${w.box}/5</p>
     <div class="flash" onclick="flipCard()">
       <div class="big">${esc(w.word)}</div>
+      ${w.pos ? `<div class="muted">${esc(w.pos)}</div>` : ''}
       <div class="ipa" style="font-size:20px">${w.ipa ? esc(w.ipa) : '<span class="muted">(chưa có IPA)</span>'}</div>
       ${back}
     </div>
@@ -382,7 +411,9 @@ function flipCard(){
   flash.flipped = !flash.flipped; renderFlash();
 }
 function answerFlash(ok){
-  grade(flash.queue[flash.i], ok);
+  const cur = flash.queue[flash.i];
+  cur.forgot = !ok; // đánh dấu "chưa nhớ" để ôn riêng ở mục Trắc nghiệm
+  grade(cur, ok);
   flash.i++; flash.flipped = false; renderFlash();
 }
 
@@ -437,6 +468,190 @@ function checkFill(){
   if (ok) say(fillCur.example);
 }
 function skipFill(){ grade(fillCur, false); renderFill(true, false, ''); }
+
+// ---------- 2b. TRẮC NGHIỆM (nhiều dạng, câu sai tự tạo theo quy tắc ngữ pháp) ----------
+let quizMode = 'all', quizCur = null;
+const QPREP = ['in','on','at','for','to','of','with','from','by'];
+const QAUX = {is:'are', are:'is', was:'were', were:'was', has:'have', have:'has', does:'do', do:'does', can:'could', could:'can', will:'would', would:'will'};
+const QART = ['a','an','the'];
+const isWordTok = t => /^[A-Za-z']+$/.test(t);
+const normS = s => s.replace(/\s+/g, ' ').trim().toLowerCase();
+const others = w => db.words.filter(x => x !== w && x.word.toLowerCase() !== w.word.toLowerCase());
+const firstMeaning = x => String(x.meaning || '').split(';')[0].trim();
+
+// Câu sai tự tạo từ câu ví dụ: đổi trật tự 2 từ, bỏ mạo từ, đổi giới từ, đổi to be/trợ động từ, thiếu -s, thiếu từ
+function ruleWrongs(w){
+  const toks = w.example.trim().split(/\s+/);
+  const out = [];
+  const add = (arr, why) => out.push({text: arr.join(' '), why});
+  for (let i = 0; i + 1 < toks.length; i++) {
+    if (!isWordTok(toks[i]) || !isWordTok(toks[i+1])) continue;
+    const c = [...toks]; [c[i], c[i+1]] = [c[i+1], c[i]];
+    add(c, 'sai trật tự từ: hai từ đứng sai chỗ nên câu không đúng cấu trúc tiếng Anh.');
+  }
+  toks.forEach((t, i) => {
+    const k = t.toLowerCase();
+    if (QART.includes(k)) { const c = [...toks]; c.splice(i, 1); add(c, 'thiếu mạo từ (a/an/the) trước danh từ.'); }
+    if (QPREP.includes(k)) {
+      const n = QPREP[(QPREP.indexOf(k) + 1) % QPREP.length];
+      const c = [...toks]; c[i] = n; add(c, `sai giới từ: "${n}" không đúng ở đây, phải dùng "${k}".`);
+    }
+    if (QAUX[k]) { const c = [...toks]; c[i] = QAUX[k]; add(c, 'sai động từ to be hoặc trợ động từ, không khớp với chủ ngữ hoặc thì.'); }
+    if (['he','she','it'].includes(k) && i + 1 < toks.length) {
+      const m = toks[i+1].match(/^([A-Za-z]{3,})s([.!?,]*)$/i);
+      if (m && !/ss$/i.test(m[1])) { const c = [...toks]; c[i+1] = m[1] + m[2]; add(c, 'thiếu -s/-es ở động từ đi với he/she/it.'); }
+    }
+  });
+  if (toks.length >= 5) {
+    let n = 0;
+    toks.forEach((t, i) => {
+      if (n < 2 && isWordTok(t) && t.length >= 4 && t.toLowerCase() !== w.word.toLowerCase()) {
+        const c = [...toks]; c.splice(i, 1); add(c, 'thiếu một từ nên câu chưa hoàn chỉnh.'); n++;
+      }
+    });
+  }
+  return out;
+}
+// Câu sai: ưu tiên câu do bạn viết, sau đó đến câu sai tự tạo; bỏ trùng và bỏ câu đúng
+function wrongChoices(w){
+  const user = (w.wrongs || []).map(text => ({text, why: 'câu này sai ngữ pháp hoặc dùng từ chưa đúng (do bạn đã viết).'}));
+  const seen = new Set([normS(w.example)]);
+  const out = [];
+  for (const x of [...user, ...shuffle(ruleWrongs(w))]) {
+    const k = normS(x.text);
+    if (!k || seen.has(k)) continue;
+    seen.add(k); out.push(x);
+  }
+  return out;
+}
+function quizTypes(w){
+  const t = [];
+  const oth = others(w);
+  if (w.example && wordInSentence(w)) {
+    const wr = wrongChoices(w).length;
+    if (wr >= 1) t.push('tf');
+    if (wr >= 3) t.push('abcd');
+    if (oth.length >= 3) t.push('blank');
+  }
+  if (w.meaning && oth.filter(x => x.meaning).length >= 3) t.push('meaning');
+  return t;
+}
+function buildQuiz(type, w){
+  const c = {type, w, done: false};
+  if (type === 'abcd') {
+    const bad = wrongChoices(w).slice(0, 3);
+    c.opts = shuffle([{text: w.example, ok: true}, ...bad.map(b => ({text: b.text, ok: false, why: b.why}))]);
+  } else if (type === 'tf') {
+    const bad = wrongChoices(w)[0];
+    c.isGood = Math.random() < 0.5 || !bad;
+    c.text = c.isGood ? w.example : bad.text;
+    c.why = bad ? bad.why : '';
+  } else if (type === 'blank') {
+    c.opts = shuffle([w.word, ...shuffle(others(w)).slice(0, 3).map(x => x.word)]);
+  } else if (type === 'meaning') {
+    c.correct = firstMeaning(w);
+    const ds = [];
+    for (const x of shuffle(others(w).filter(x => x.meaning))) {
+      const m = firstMeaning(x);
+      if (m && m !== c.correct && !ds.includes(m) && ds.length < 3) ds.push(m);
+    }
+    c.opts = shuffle([c.correct, ...ds]);
+  }
+  return c;
+}
+function renderQuizHeader(){
+  const n = db.words.filter(x => x.forgot).length;
+  return `<div class="row" style="justify-content:center;margin-bottom:10px">
+    <button class="btn small ${quizMode === 'all' ? '' : 'ghost'}" onclick="setQuizMode('all')">Tất cả từ</button>
+    <button class="btn small ${quizMode === 'forgot' ? '' : 'ghost'}" onclick="setQuizMode('forgot')">Chỉ từ chưa nhớ (${n})</button></div>`;
+}
+function setQuizMode(m){ quizMode = m; nextQuiz(); }
+function nextQuiz(){
+  const pool = db.words.filter(w => quizMode === 'all' || w.forgot);
+  quizCur = null;
+  if (!pool.length) {
+    $('#quizMain').innerHTML = renderQuizHeader() + (quizMode === 'forgot'
+      ? '<p class="sub">Chưa có từ nào đang "chưa nhớ". Hãy làm thẻ lật hoặc trắc nghiệm trước.</p>'
+      : '<p class="sub">Chưa có từ nào. Hãy thêm từ ở mục "Từ vựng".</p>');
+    return;
+  }
+  for (const w of shuffle(pool)) {
+    const types = quizTypes(w);
+    if (types.length) { quizCur = buildQuiz(types[Math.floor(Math.random() * types.length)], w); renderQuiz(); return; }
+  }
+  $('#quizMain').innerHTML = renderQuizHeader() + '<p class="sub">Chưa đủ dữ liệu để tạo câu hỏi. Hãy thêm câu ví dụ có chứa đúng từ, và thêm nhiều từ hơn.</p>';
+}
+const QTITLE = {abcd: 'Chọn câu đặt đúng ngữ pháp', tf: 'Câu này đúng hay sai ngữ pháp?', blank: 'Chọn từ điền đúng vào chỗ trống', meaning: 'Chọn nghĩa đúng của từ'};
+const QLET = ['A', 'B', 'C', 'D'];
+function renderQuiz(){
+  const c = quizCur, w = c.w;
+  let h = renderQuizHeader() + `<p class="sub">${QTITLE[c.type]} · <b>${esc(w.word)}</b>${w.pos ? ` <span class="tag">${esc(w.pos)}</span>` : ''}</p>`;
+  if (c.type === 'tf') {
+    h += `<div class="big" style="font-size:22px;line-height:1.7">${esc(c.text)}</div>`;
+    if (!c.done) h += `<div class="row" style="justify-content:center;margin-top:12px">
+      <button class="btn ok" onclick="answerTF(true)">✅ Đúng ngữ pháp</button>
+      <button class="btn bad" onclick="answerTF(false)">❌ Sai ngữ pháp</button></div>`;
+  } else if (c.type === 'blank') {
+    const re = new RegExp('\\b' + escRe(w.word) + '\\b', 'i');
+    const parts = w.example.replace(re, '\u0001').split('\u0001').map(esc);
+    h += `<div class="big" style="font-size:22px;line-height:1.8">${parts[0]} <span class="blank">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span> ${parts[1] || ''}</div>`;
+  } else if (c.type === 'meaning') {
+    h += `<div class="big">${esc(w.word)}</div>`;
+  }
+  if (c.opts) {
+    h += '<div class="quiz-opts">' + c.opts.map((o, i) => {
+      const text = c.type === 'abcd' ? o.text : o;
+      let cls = '';
+      if (c.done) {
+        const good = c.type === 'abcd' ? o.ok : (c.type === 'blank' ? o === w.word : o === c.correct);
+        if (good) cls = ' ok'; else if (c.picked === i) cls = ' bad';
+      }
+      return `<button class="quiz-opt${cls}" ${c.done ? 'disabled' : ''} onclick="pickQuiz(${i})"><b>${QLET[i]}.</b> ${esc(text)}</button>`;
+    }).join('') + '</div>';
+  }
+  if (c.done) {
+    h += `<div class="feedback ${c.ok ? 'ok' : 'bad'}">${c.note}</div>
+      <div class="row" style="justify-content:center;margin-top:12px">
+        <button class="btn ghost" onclick="say(quizCur.w.example)">🔊 Nghe câu</button>
+        <button class="btn" onclick="nextQuiz()">Câu tiếp ➜</button>
+      </div>`;
+  }
+  $('#quizMain').innerHTML = h;
+}
+function pickQuiz(i){
+  const c = quizCur;
+  if (!c || c.done) return;
+  c.done = true; c.picked = i;
+  const w = c.w;
+  if (c.type === 'abcd') {
+    const o = c.opts[i];
+    c.ok = o.ok;
+    c.note = o.ok ? '✅ Chính xác! Đây là câu đặt đúng ngữ pháp.'
+      : `❌ Câu bạn chọn sai: ${esc(o.why)}<br>Câu đúng là: <b>${esc(w.example)}</b>`;
+  } else if (c.type === 'blank') {
+    c.ok = c.opts[i] === w.word;
+    c.note = (c.ok ? '✅ Chính xác!' : `❌ Đáp án đúng là <b>${esc(w.word)}</b>.`) + `<br><i>${esc(w.example)}</i>`;
+  } else {
+    c.ok = c.opts[i] === c.correct;
+    c.note = (c.ok ? '✅ Chính xác!' : `❌ Nghĩa đúng là: <b>${esc(c.correct)}</b>.`) + `<br><i>${esc(w.example)}</i>`;
+  }
+  finishQuiz(c);
+}
+function answerTF(good){
+  const c = quizCur;
+  if (!c || c.done) return;
+  c.done = true; c.picked = good;
+  c.ok = good === c.isGood;
+  const sai = `Câu này sai: ${esc(c.why)}<br>Câu đúng là: <b>${esc(c.w.example)}</b>`;
+  if (c.ok) c.note = c.isGood ? '✅ Chính xác! Câu này đúng ngữ pháp.' : `✅ Chính xác! ${sai}`;
+  else c.note = c.isGood ? '❌ Câu này thực ra đúng ngữ pháp.' : `❌ ${sai}`;
+  finishQuiz(c);
+}
+function finishQuiz(c){
+  c.w.forgot = !c.ok; // trả lời sai thì đưa vào danh sách "chưa nhớ"
+  grade(c.w, c.ok);
+  renderQuiz();
+}
 
 // ---------- 3. LUYỆN NÓI ----------
 function toks(s){ return String(s).toLowerCase().replace(/[’]/g, "'").split(/\s+/).map(t => t.replace(/[^a-z0-9']/g, '')).filter(Boolean); }
@@ -622,7 +837,7 @@ function renderWords(){
   $('#count').textContent = db.words.length + ' từ';
   $('#wordList').innerHTML = list.map(w => `
     <div class="item">
-      <div><b>${esc(w.word)}</b> ${w.ipa ? `<span class="ipa">${esc(w.ipa)}</span>` : '<span class="muted">(chưa có IPA)</span>'} — ${esc(w.meaning)}
+      <div><b>${esc(w.word)}</b> ${w.pos ? `<span class="tag">${esc(w.pos)}</span> ` : ''}${w.ipa ? `<span class="ipa">${esc(w.ipa)}</span>` : '<span class="muted">(chưa có IPA)</span>'} — ${esc(w.meaning)}
         <span class="tag">Ô ${w.box}</span><br>
         <span class="muted">${esc(w.example)}</span>${w.note ? `<br><span class="muted">📌 ${esc(w.note)}</span>` : ''}</div>
       <div class="row">
@@ -635,11 +850,12 @@ function renderWords(){
 function saveWord(){
   const word = $('#fWord').value.trim();
   if (!word) { alert('Hãy nhập từ hoặc cụm từ.'); return; }
-  const f = {meaning: $('#fMeaning').value, example: $('#fExample').value, note: $('#fNote').value, ipa: $('#fIpa').value};
+  const wrongs = $('#fWrongs').value.split('|').map(s => s.trim()).filter(Boolean);
+  const f = {meaning: $('#fMeaning').value, example: $('#fExample').value, note: $('#fNote').value, ipa: $('#fIpa').value, pos: $('#fPos').value.trim(), wrongs};
   const editId = $('#fEditId').value;
   if (editId) {
     const w = db.words.find(x => x.id === editId);
-    if (w) Object.assign(w, {word, meaning: f.meaning.trim(), example: f.example.trim(), note: f.note.trim(), ipa: f.ipa.trim()});
+    if (w) Object.assign(w, {word, meaning: f.meaning.trim(), example: f.example.trim(), note: f.note.trim(), ipa: f.ipa.trim(), pos: f.pos, wrongs});
     save(); clearForm(); renderWords();
   } else {
     if (db.words.some(x => x.word.toLowerCase() === word.toLowerCase()) && !confirm('Từ này đã có trong danh sách. Vẫn thêm?')) return;
@@ -655,12 +871,13 @@ function editWord(id){
   $('#fEditId').value = id;
   $('#fWord').value = w.word; $('#fIpa').value = w.ipa || ''; $('#fMeaning').value = w.meaning;
   $('#fExample').value = w.example; $('#fNote').value = w.note || '';
+  $('#fPos').value = w.pos || ''; $('#fWrongs').value = (w.wrongs || []).join(' | ');
   $('#formTitle').textContent = 'Sửa từ: ' + w.word;
   window.scrollTo({top: 0, behavior: 'smooth'});
 }
 function clearForm(){
   $('#fEditId').value = '';
-  ['#fWord', '#fIpa', '#fMeaning', '#fExample', '#fNote'].forEach(s => $(s).value = '');
+  ['#fWord', '#fIpa', '#fMeaning', '#fExample', '#fNote', '#fPos', '#fWrongs'].forEach(s => $(s).value = '');
   $('#formTitle').textContent = 'Thêm từ mới';
 }
 function delWord(id){
