@@ -992,14 +992,15 @@ function renderTalk(){
   if (talk.sc === null) { box.innerHTML = talkMenu(); return; }
   const sc = SCENES[talk.sc];
   let h = `<div class="row" style="justify-content:space-between"><b>${esc(sc.title)}</b><button class="btn ghost small" onclick="talk.sc = null; renderTalk()">Đổi tình huống</button></div>`;
-  h += '<div style="margin-top:12px">' + talk.log.map(m => `<div style="margin:8px 0;text-align:${m.who === 'me' ? 'right' : 'left'}"><span class="muted" style="font-size:12px">${m.who === 'me' ? 'Bạn' : 'App'}</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:${m.who === 'me' ? '#e8edff' : '#f3f4f8'};max-width:85%">${esc(m.text)}</div></div>`).join('') + '</div>';
+  h += '<div style="margin-top:12px">' + talk.log.map(m => m.who === 'tip' ? `<div class="muted" style="font-size:13px;margin:4px 0">💡 ${esc(m.text)}</div>` : `<div style="margin:8px 0;text-align:${m.who === 'me' ? 'right' : 'left'}"><span class="muted" style="font-size:12px">${m.who === 'me' ? 'Bạn' : 'App'}</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:${m.who === 'me' ? '#e8edff' : '#f3f4f8'};max-width:85%">${esc(m.text)}</div></div>`).join('') + '</div>';
   if (talk.done) {
     h += `<div class="feedback ok" style="margin-top:12px">🎉 Bạn đã hoàn thành tình huống này!</div>
       <div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="startTalk(${talk.sc})">Làm lại</button><button class="btn ghost" onclick="talk.sc = null; renderTalk()">Tình huống khác</button></div>`;
   } else {
     h += '<div class="quiz-opts">' + talk.opts.map((o, i) => `<button class="quiz-opt" onclick="chooseTalk(${i})">${esc(o.t)}</button>`).join('') + '</div>';
     h += `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="talkListen()" ${talk.listening ? 'disabled' : ''}>${talk.listening ? '🎤 Đang nghe...' : '🎤 Nói câu trả lời'}</button><button class="btn ghost" onclick="say(SCENES[talk.sc].steps[talk.step].say)">🔊 Nghe lại</button></div>`;
-    if (talk.feedback) h += `<div class="feedback bad" style="margin-top:10px">${esc(talk.feedback)}</div>`;
+    h += `<div class="row" style="margin-top:10px"><input id="talkIn" placeholder="Hoặc tự gõ câu trả lời (câu đầy đủ, đúng chủ đề)" style="flex:1" onkeydown="if (event.key === 'Enter') submitTalk()"><button class="btn" onclick="submitTalk()" ${talk.checking ? 'disabled' : ''}>${talk.checking ? 'Đang kiểm tra...' : 'Gửi'}</button></div>`;
+    if (talk.feedback) h += `<div class="feedback bad" style="margin-top:10px">${esc(talk.feedback).replace(/\n/g, '<br>')}</div>`;
   }
   box.innerHTML = h;
 }
@@ -1007,7 +1008,10 @@ function chooseTalk(i){
   if (talk.done || talk.sc === null) return;
   const o = talk.opts[i];
   if (!o.ok) { talk.feedback = o.tip || 'Chưa phù hợp, hãy thử câu khác.'; renderTalk(); return; }
-  talk.log.push({who: 'me', text: o.t});
+  advanceTalk(o.t);
+}
+function advanceTalk(text){
+  talk.log.push({who: 'me', text});
   talk.feedback = '';
   talk.step++;
   const steps = SCENES[talk.sc].steps;
@@ -1017,6 +1021,79 @@ function chooseTalk(i){
   say(steps[talk.step].say);
   renderTalk();
 }
+// Từ khóa chủ đề cho từng bước của mỗi tình huống (câu trả lời tự do phải dùng ít nhất một từ trong danh sách)
+const TALK_TOPIC = [
+  [['coffee','latte','drink','order','get','cup','tea','juice','size','large','small'],
+   ['hot','iced','cold','warm','coffee','latte','drink','ice','temperature'],
+   ['muffin','cake','anything','else','snack','cookie','bagel','nothing','more'],
+   ['thank','thanks','day','bye','welcome','great','you','too']],
+  [['name','meet','nice','anna','minh','hello','hi','pleasure','called','my','am'],
+   ['teacher','work','job','office','engineer','student','doctor','nurse','company','study','what','do'],
+   ['years','year','months','long','since','weeks','ago','time','ever'],
+   ['coffee','sure','love','free','week','time','tomorrow','sometime','day','when','great']],
+  [['station','train','bus','where','excuse','tell','way','far','location','directions','help','ask'],
+   ['thank','thanks','far','how','walk','minutes','near','distance','bus','walking','great'],
+   ['great','thanks','help','minutes','walk','thank','appreciate']]
+];
+const TALK_STOP = new Set(['i','a','an','the','is','are','was','am','you','it','to','of','and','or','for','with','in','on','at','my','me','we','they','he','she','that','this','please','thanks','thank','so','much','do','does','what','how','can','could','would','will','be','have','has','not','no','yes','about','from','like','just','now','there','here']);
+// Kiểm tra ngữ pháp bằng LanguageTool (miễn phí). Trả về danh sách lỗi, hoặc null nếu không kết nối được
+async function checkGrammar(text){
+  try {
+    const r = await fetch('https://api.languagetool.org/v2/check', {method: 'POST', body: new URLSearchParams({text, language: 'en-US'})});
+    if (!r.ok) return null;
+    const d = await r.json();
+    return d.matches.filter(m => !m.rule || m.rule.issueType !== 'style')
+      .map(m => ({msg: m.message, fix: (m.replacements && m.replacements[0]) ? m.replacements[0].value : ''}));
+  } catch (e) { return null; }
+}
+// Từ đồng nghĩa lấy từ dictionaryapi.dev
+async function synonymsFor(word){
+  try {
+    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word));
+    if (!r.ok) return [];
+    const d = await r.json();
+    const out = [];
+    d.forEach(e => (e.meanings || []).forEach(m => (m.synonyms || []).forEach(s => {
+      if (out.length < 3 && s.toLowerCase() !== word && !out.includes(s)) out.push(s);
+    })));
+    return out;
+  } catch (e) { return []; }
+}
+// Chấm câu tự do: ngữ pháp + đúng chủ đề + gợi ý từ đồng nghĩa. Đạt thì sang bước tiếp theo.
+async function checkFreeAnswer(text, spoken){
+  if (talk.sc === null || talk.done || talk.checking) return;
+  const sc = talk.sc, st = talk.step;
+  talk.checking = true; renderTalk();
+  const tk = toks(text);
+  const topicOk = tk.some(t => (TALK_TOPIC[sc][st] || []).includes(t));
+  const grammar = await checkGrammar(text);
+  const words = [...new Set(tk.filter(t => t.length >= 4 && !TALK_STOP.has(t)))].slice(0, 2);
+  const syn = [];
+  for (const w of words) {
+    const s = await synonymsFor(w);
+    if (s.length) syn.push(`"${w}" có thể thay bằng: ${s.join(', ')}`);
+  }
+  talk.checking = false;
+  if (talk.sc !== sc || talk.step !== st) return; // đã đổi tình huống trong lúc chờ
+  const lines = [];
+  if (spoken) lines.push('Bạn nói: "' + text + '". Lưu ý: app chỉ nhận ra chữ, chưa chấm được phát âm từng âm.');
+  if (grammar === null) lines.push('Chưa kiểm tra được ngữ pháp (cần kết nối mạng).');
+  else grammar.forEach(g => lines.push('Ngữ pháp: ' + g.msg + (g.fix ? ` → nên viết: "${g.fix}"` : '')));
+  if (!topicOk) lines.push('Chưa đúng chủ đề: hãy trả lời đúng câu app vừa hỏi.');
+  lines.push(...syn);
+  const ok = grammar !== null && grammar.length === 0 && topicOk;
+  if (ok) {
+    if (lines.length) talk.log.push({who: 'tip', text: lines.join(' · ')});
+    advanceTalk(text);
+  } else {
+    talk.feedback = lines.join('\n');
+    renderTalk();
+  }
+}
+function submitTalk(){
+  const v = $('#talkIn').value.trim();
+  if (v) checkFreeAnswer(v, false);
+}
 // Nghe câu nói của bạn rồi khớp với đáp án gần nhất (dựa trên các từ nghe được)
 function talkListen(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1024,23 +1101,10 @@ function talkListen(){
   const rec = new SR();
   rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
   talk.listening = true; renderTalk();
-  rec.onresult = e => { talk.listening = false; talkMatch(e.results[0][0].transcript); };
+  rec.onresult = e => { talk.listening = false; checkFreeAnswer(e.results[0][0].transcript, true); };
   rec.onerror = () => { talk.listening = false; talk.feedback = 'Không nghe rõ. Hãy thử lại hoặc bấm câu trả lời.'; renderTalk(); };
   rec.onend = () => { if (talk.listening) { talk.listening = false; renderTalk(); } };
   rec.start();
-}
-function talkMatch(heard){
-  const hs = new Set(toks(heard));
-  let best = -1, score = 0;
-  talk.opts.forEach((o, i) => {
-    const ot = toks(o.t);
-    const s = ot.length ? ot.filter(t => hs.has(t)).length / ot.length : 0;
-    if (s > score) { score = s; best = i; }
-  });
-  if (best < 0 || score < 0.6) { talk.feedback = `Bạn nói: "${heard}". Chưa khớp câu trả lời nào, hãy thử lại.`; renderTalk(); return; }
-  chooseTalk(best);
-  if (talk.feedback) talk.feedback = `Bạn nói: "${heard}". ` + talk.feedback;
-  renderTalk();
 }
 
 // ---------- 3. LUYỆN NÓI ----------
