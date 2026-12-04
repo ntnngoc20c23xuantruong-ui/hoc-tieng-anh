@@ -88,6 +88,8 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
   <button id="tab-fill" onclick="show('fill')">✏️ Điền từ</button>
   <button id="tab-quiz" onclick="show('quiz')">🧩 Trắc nghiệm</button>
   <button id="tab-lookup" onclick="show('lookup')">🔎 Tra từ</button>
+  <button id="tab-game" onclick="show('game')">🎮 Trò chơi</button>
+  <button id="tab-talk" onclick="show('talk')">💬 Hội thoại</button>
   <button id="tab-speak" onclick="show('speak')">🎤 Luyện nói</button>
   <button id="tab-words" onclick="show('words')">📝 Từ vựng</button>
   <button id="tab-stats" onclick="show('stats')">📊 Thống kê</button>
@@ -117,6 +119,14 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
       </div>
     </div>
     <div class="panel" id="lookMain"></div>
+  </section>
+
+  <section id="sec-game" class="hidden">
+    <div class="panel" id="gameMain"></div>
+  </section>
+
+  <section id="sec-talk" class="hidden">
+    <div class="panel" id="talkMain"></div>
   </section>
 
   <section id="sec-speak" class="hidden">
@@ -363,7 +373,7 @@ function say(text){
 function playRec(){ if (lastRec) new Audio(lastRec).play(); }
 
 // ---------- ĐIỀU HƯỚNG ----------
-const SECTIONS = ['flash', 'fill', 'quiz', 'lookup', 'speak', 'words', 'stats'];
+const SECTIONS = ['flash', 'fill', 'quiz', 'lookup', 'game', 'talk', 'speak', 'words', 'stats'];
 function show(t){
   SECTIONS.forEach(x => {
     $('#sec-' + x).classList.toggle('hidden', x !== t);
@@ -373,6 +383,9 @@ function show(t){
   if (t === 'fill') nextFill();
   if (t === 'quiz' && (!quizCur || quizCur.done)) nextQuiz();
   if (t === 'lookup') $('#lookIn').focus();
+  if (t === 'game') setGame(gameMode || 'scr'); // vào lại thì chơi lại từ đầu
+  else clearInterval(tg.timer);
+  if (t === 'talk') renderTalk();
   if (t === 'speak') nextSpeak();
   if (t === 'words') renderWords();
   if (t === 'stats') renderStats();
@@ -709,7 +722,6 @@ async function lookupWord(){
   senses.forEach(s => s.defs = s.defs.slice(0, 3));
   const example = pickExample(w, senses);
   lookupData = {word: w, vi, ipa, audio: audio ? (audio.startsWith('//') ? 'https:' + audio : audio) : '', pos: senses.map(s => s.pos).join('/'), senses, example, examples: []};
-  addLookupToList(true); // tự lưu từ đã tra vào danh sách (nếu chưa có)
   renderLookup();
   // câu ví dụ đơn giản có bản dịch tiếng Việt (Tatoeba)
   fetchExamples(w).then(list => {
@@ -785,6 +797,250 @@ function addLookupToList(silent){
   db.words.push(mk({word: d.word, pos: d.pos, ipa: d.ipa, meaning, example: d.example || '', note: 'Tra từ'}));
   save();
   if (!silent) alert('Đã thêm "' + d.word + '" vào danh sách. Bạn có thể sửa nghĩa ở mục Từ vựng.');
+}
+
+// ---------- 2d. TRÒ CHƠI (xáo chữ, đố vui tính giờ) ----------
+let gameMode = null;
+let scr = {w: null, hint: 0, score: 0, shuffled: '', solved: false, msg: ''};
+let tg = {list: [], i: 0, score: 0, left: 10, timer: null, cur: null, answered: false, done: false, wrong: [], last: null, token: 0};
+function gameTabs(){
+  return `<div class="row" style="justify-content:center;margin-bottom:12px">
+    <button class="btn small ${gameMode === 'scr' ? '' : 'ghost'}" onclick="setGame('scr')">🔤 Xáo chữ</button>
+    <button class="btn small ${gameMode === 'timed' ? '' : 'ghost'}" onclick="setGame('timed')">⚡ Đố vui tính giờ</button></div>`;
+}
+function setGame(m){
+  gameMode = m;
+  clearInterval(tg.timer);
+  if (m === 'scr') nextScr(); else startTimed();
+}
+// Xáo chữ: đoán từ từ các chữ cái bị xáo trộn, có gợi ý nghĩa
+function shuffleLetters(s){
+  const low = s.toLowerCase();
+  let a = low;
+  for (let k = 0; k < 20 && a === low; k++) a = shuffle(low.split('')).join('');
+  return a;
+}
+function nextScr(){
+  const pool = db.words.filter(x => /^[A-Za-z]{4,12}$/.test(x.word) && x.meaning);
+  scr.msg = ''; scr.solved = false;
+  scr.w = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+  scr.hint = 0;
+  scr.shuffled = scr.w ? shuffleLetters(scr.w.word) : '';
+  renderScr();
+}
+function renderScr(){
+  const w = scr.w;
+  let h = gameTabs();
+  if (!w) {
+    $('#gameMain').innerHTML = h + '<p class="sub">Cần có từ dài 4–12 chữ cái và có nghĩa để chơi xáo chữ. Hãy thêm từ ở mục Từ vựng hoặc Tra từ.</p>';
+    return;
+  }
+  const word = w.word.toLowerCase();
+  const shown = word.slice(0, scr.hint);
+  h += `<p class="sub">Xáo chữ · ${word.length} chữ cái · điểm: <b>${scr.score}</b></p>
+    <div class="big" style="font-size:28px;letter-spacing:6px">${esc(scr.shuffled.toUpperCase())}</div>
+    <p><b>Gợi ý nghĩa:</b> ${esc(firstMeaning(w))}${w.pos ? ` <span class="tag">${esc(w.pos)}</span>` : ''}</p>
+    <p class="muted" style="font-size:20px;letter-spacing:4px">${esc(shown.toUpperCase())}${'_ '.repeat(word.length - shown.length)}</p>`;
+  if (!scr.solved) {
+    h += `<div class="row" style="justify-content:center;margin-top:10px"><input id="scrIn" placeholder="Gõ từ đúng" autocomplete="off" style="max-width:280px" onkeydown="if (event.key === 'Enter') checkScr()"></div>
+      <div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="checkScr()">Kiểm tra</button><button class="btn ghost" onclick="hintScr()">Mở thêm 1 chữ</button><button class="btn ghost" onclick="nextScr()">Từ khác</button></div>`;
+    if (scr.msg) h += `<div class="feedback bad">${esc(scr.msg)}</div>`;
+  } else {
+    h += `<div class="feedback ok">✅ Đúng rồi: <b>${esc(w.word)}</b></div>
+      <div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="nextScr()">Từ tiếp ➜</button></div>`;
+  }
+  $('#gameMain').innerHTML = h;
+  const inp = $('#scrIn');
+  if (inp) inp.focus();
+}
+function checkScr(){
+  const inp = $('#scrIn');
+  if (!inp || !scr.w) return;
+  if (inp.value.trim().toLowerCase() === scr.w.word.toLowerCase()) {
+    scr.score += Math.max(1, 5 - scr.hint);
+    scr.solved = true; scr.msg = '';
+    say(scr.w.word);
+  } else {
+    scr.msg = 'Chưa đúng, thử lại nhé.';
+  }
+  renderScr();
+}
+function hintScr(){
+  if (scr.w && scr.hint < scr.w.word.length - 1) scr.hint++;
+  renderScr();
+}
+// Đố vui tính giờ: 10 câu, mỗi câu 10 giây, chọn nghĩa đúng; trả lời nhanh được thêm điểm
+function startTimed(){
+  const pool = db.words.filter(x => x.meaning && others(x).filter(o => o.meaning).length >= 3);
+  clearInterval(tg.timer);
+  tg = {list: shuffle(pool).slice(0, 10), i: 0, score: 0, left: 10, timer: null, cur: null, answered: false, done: false, wrong: [], last: null, token: Math.random()};
+  tgNext();
+}
+function tgNext(){
+  clearInterval(tg.timer);
+  if (!tg.list.length || tg.i >= tg.list.length) { tg.done = true; renderTimed(); return; }
+  tg.cur = buildQuiz('meaning', tg.list[tg.i]);
+  tg.left = 10; tg.answered = false; tg.last = null;
+  tg.timer = setInterval(() => {
+    tg.left--;
+    if (tg.left <= 0) tgAnswer(-1); else renderTimed();
+  }, 1000);
+  renderTimed();
+}
+function tgAnswer(i){
+  if (tg.answered || !tg.cur) return;
+  tg.answered = true;
+  clearInterval(tg.timer);
+  const c = tg.cur;
+  const ok = i >= 0 && c.opts[i] === c.correct;
+  if (ok) tg.score += 1 + Math.floor(tg.left / 3);
+  else tg.wrong.push({w: c.w.word, meaning: c.correct});
+  tg.last = {ok, correct: c.correct};
+  tg.i++;
+  renderTimed();
+  const tok = tg.token;
+  setTimeout(() => { if (tg.token === tok) tgNext(); }, 1500);
+}
+function renderTimed(){
+  let h = gameTabs();
+  if (!tg.list.length) {
+    $('#gameMain').innerHTML = h + '<p class="sub">Cần ít nhất 4 từ có nghĩa tiếng Việt để chơi đố vui. Hãy thêm từ ở mục Từ vựng.</p>';
+    return;
+  }
+  if (tg.done) {
+    h += `<div class="big" style="font-size:26px">Điểm: ${tg.score}</div>
+      <p class="sub">Đúng ${tg.list.length - tg.wrong.length}/${tg.list.length} câu.</p>` +
+      (tg.wrong.length
+        ? '<p><b>Cần ôn lại:</b></p>' + tg.wrong.map(x => `<div>• <b>${esc(x.w)}</b> — ${esc(x.meaning)}</div>`).join('')
+        : '<p>🎉 Không sai câu nào!</p>') +
+      `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="setGame('timed')">Chơi lại</button></div>`;
+    $('#gameMain').innerHTML = h;
+    return;
+  }
+  const c = tg.cur;
+  h += `<p class="sub">Câu ${tg.i + 1}/${tg.list.length} · điểm ${tg.score} · còn <b>${tg.left}s</b></p>
+    <div class="big" style="font-size:28px">${esc(c.w.word)}</div>
+    <div class="quiz-opts">` + c.opts.map((o, i) => {
+      const cls = tg.answered && o === tg.last.correct ? ' ok' : '';
+      return `<button class="quiz-opt${cls}" ${tg.answered ? 'disabled' : ''} onclick="tgAnswer(${i})"><b>${QLET[i]}.</b> ${esc(o)}</button>`;
+    }).join('') + '</div>';
+  if (tg.answered) h += `<div class="feedback ${tg.last.ok ? 'ok' : 'bad'}">${tg.last.ok ? '✅ Đúng!' : '❌ Chưa đúng. Nghĩa là: ' + esc(tg.last.correct)}</div>`;
+  $('#gameMain').innerHTML = h;
+}
+
+// ---------- 2e. HỘI THOẠI (luyện phản xạ nói qua lại) ----------
+const SCENES = [
+  {title: '☕ Gọi cà phê', steps: [
+    {say: 'Hi! Welcome. What can I get for you today?', opts: [
+      {t: "I'd like a large latte, please.", ok: true},
+      {t: 'Latte.', ok: false, tip: 'Nói cụt quá. Hãy nói cả câu lịch sự: "I\'d like..." hoặc "Can I have...?"'},
+      {t: 'Give me coffee now!', ok: false, tip: 'Nghe hơi thô lỗ. Thêm "please" và nói nhẹ nhàng hơn.'}]},
+    {say: 'Would you like it hot or iced?', opts: [
+      {t: 'Hot, please.', ok: true},
+      {t: "I'd like it iced, please.", ok: true},
+      {t: 'Hot or cold.', ok: false, tip: 'Hãy trả lời đúng: chọn hot hoặc iced.'}]},
+    {say: 'Would you like anything else, like a muffin?', opts: [
+      {t: "No, thanks. That's all.", ok: true},
+      {t: 'Yes, a blueberry muffin, please.', ok: true},
+      {t: 'Muffin?', ok: false, tip: 'Hãy trả lời đầy đủ: "Yes, please" hoặc "No, thanks".'}]},
+    {say: "That's four dollars fifty. Have a nice day!", opts: [
+      {t: 'Thank you! Have a nice day too.', ok: true},
+      {t: 'Bye.', ok: false, tip: 'Hãy đáp lại lời chúc: "Thank you! You too."'}]}
+  ]},
+  {title: '👋 Làm quen', steps: [
+    {say: "Hi, I don't think we've met. I'm Anna.", opts: [
+      {t: 'Nice to meet you, Anna. My name is Minh.', ok: true},
+      {t: 'Hi.', ok: false, tip: 'Chào lại được, nhưng nên nói tên mình để cuộc trò chuyện tiếp tục.'},
+      {t: 'Who are you?', ok: false, tip: 'Câu này nghe như thẩm vấn. Hãy giới thiệu tên trước.'}]},
+    {say: 'What do you do for a living?', opts: [
+      {t: "I'm a teacher. What about you?", ok: true},
+      {t: 'I work in an office.', ok: true},
+      {t: 'Teacher.', ok: false, tip: 'Hãy nói cả câu: "I\'m a teacher."'}]},
+    {say: 'Really? How long have you been doing that?', opts: [
+      {t: 'For about three years now.', ok: true},
+      {t: 'Three years.', ok: false, tip: 'Đúng ý nhưng nói cả câu tự nhiên hơn: "For about three years."'}]},
+    {say: 'That sounds interesting! We should grab a coffee sometime.', opts: [
+      {t: 'Sure, I would love that. When are you free?', ok: true},
+      {t: 'Yes.', ok: false, tip: 'Hãy trả lời kèm lý do hoặc hỏi lại thời gian.'}]}
+  ]},
+  {title: '🗺️ Hỏi đường', steps: [
+    {say: 'Hello! Can I help you with something?', opts: [
+      {t: 'Excuse me, could you tell me where the train station is?', ok: true},
+      {t: 'Where station?', ok: false, tip: 'Hãy hỏi bằng câu đầy đủ: "Could you tell me where ... is?"'},
+      {t: 'Hey, station here?', ok: false, tip: 'Hãy mở đầu lịch sự bằng "Excuse me".'}]},
+    {say: 'Sure. Go straight, then turn left at the bank.', opts: [
+      {t: 'Thank you so much! Is it far from here?', ok: true},
+      {t: 'Okay.', ok: false, tip: 'Hãy cảm ơn hoặc hỏi thêm để cuộc trò chuyện tiếp tục.'}]},
+    {say: 'It is about ten minutes on foot.', opts: [
+      {t: 'Great, thanks for your help!', ok: true},
+      {t: 'Ten minutes.', ok: false, tip: 'Hãy đáp lại bằng câu đầy đủ, ví dụ: "Great, thank you!"'}]}
+  ]}
+];
+let talk = {sc: null, step: 0, log: [], opts: [], feedback: '', done: false, listening: false};
+function talkMenu(){
+  return '<p class="sub">Chọn một tình huống. App nói trước, bạn trả lời bằng cách bấm đáp án hoặc nói thành tiếng. Trả lời chưa đúng thì app gợi ý để bạn trả lời lại.</p>' +
+    SCENES.map((s, i) => `<button class="btn ghost" style="margin:4px" onclick="startTalk(${i})">${esc(s.title)}</button>`).join('');
+}
+function startTalk(i){
+  const first = SCENES[i].steps[0];
+  talk = {sc: i, step: 0, log: [{who: 'ai', text: first.say}], opts: shuffle(first.opts), feedback: '', done: false, listening: false};
+  say(first.say);
+  renderTalk();
+}
+function renderTalk(){
+  const box = $('#talkMain');
+  if (talk.sc === null) { box.innerHTML = talkMenu(); return; }
+  const sc = SCENES[talk.sc];
+  let h = `<div class="row" style="justify-content:space-between"><b>${esc(sc.title)}</b><button class="btn ghost small" onclick="talk.sc = null; renderTalk()">Đổi tình huống</button></div>`;
+  h += '<div style="margin-top:12px">' + talk.log.map(m => `<div style="margin:8px 0;text-align:${m.who === 'me' ? 'right' : 'left'}"><span class="muted" style="font-size:12px">${m.who === 'me' ? 'Bạn' : 'App'}</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:${m.who === 'me' ? '#e8edff' : '#f3f4f8'};max-width:85%">${esc(m.text)}</div></div>`).join('') + '</div>';
+  if (talk.done) {
+    h += `<div class="feedback ok" style="margin-top:12px">🎉 Bạn đã hoàn thành tình huống này!</div>
+      <div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="startTalk(${talk.sc})">Làm lại</button><button class="btn ghost" onclick="talk.sc = null; renderTalk()">Tình huống khác</button></div>`;
+  } else {
+    h += '<div class="quiz-opts">' + talk.opts.map((o, i) => `<button class="quiz-opt" onclick="chooseTalk(${i})">${esc(o.t)}</button>`).join('') + '</div>';
+    h += `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="talkListen()" ${talk.listening ? 'disabled' : ''}>${talk.listening ? '🎤 Đang nghe...' : '🎤 Nói câu trả lời'}</button><button class="btn ghost" onclick="say(SCENES[talk.sc].steps[talk.step].say)">🔊 Nghe lại</button></div>`;
+    if (talk.feedback) h += `<div class="feedback bad" style="margin-top:10px">${esc(talk.feedback)}</div>`;
+  }
+  box.innerHTML = h;
+}
+function chooseTalk(i){
+  if (talk.done || talk.sc === null) return;
+  const o = talk.opts[i];
+  if (!o.ok) { talk.feedback = o.tip || 'Chưa phù hợp, hãy thử câu khác.'; renderTalk(); return; }
+  talk.log.push({who: 'me', text: o.t});
+  talk.feedback = '';
+  talk.step++;
+  const steps = SCENES[talk.sc].steps;
+  if (talk.step >= steps.length) { talk.done = true; renderTalk(); return; }
+  talk.opts = shuffle(steps[talk.step].opts);
+  talk.log.push({who: 'ai', text: steps[talk.step].say});
+  say(steps[talk.step].say);
+  renderTalk();
+}
+// Nghe câu nói của bạn rồi khớp với đáp án gần nhất (dựa trên các từ nghe được)
+function talkListen(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert('Trình duyệt này không hỗ trợ nhận giọng nói. Hãy dùng Chrome hoặc Edge.'); return; }
+  const rec = new SR();
+  rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
+  talk.listening = true; renderTalk();
+  rec.onresult = e => { talk.listening = false; talkMatch(e.results[0][0].transcript); };
+  rec.onerror = () => { talk.listening = false; talk.feedback = 'Không nghe rõ. Hãy thử lại hoặc bấm câu trả lời.'; renderTalk(); };
+  rec.onend = () => { if (talk.listening) { talk.listening = false; renderTalk(); } };
+  rec.start();
+}
+function talkMatch(heard){
+  const hs = new Set(toks(heard));
+  let best = -1, score = 0;
+  talk.opts.forEach((o, i) => {
+    const ot = toks(o.t);
+    const s = ot.length ? ot.filter(t => hs.has(t)).length / ot.length : 0;
+    if (s > score) { score = s; best = i; }
+  });
+  if (best < 0 || score < 0.6) { talk.feedback = `Bạn nói: "${heard}". Chưa khớp câu trả lời nào, hãy thử lại.`; renderTalk(); return; }
+  chooseTalk(best);
+  if (talk.feedback) talk.feedback = `Bạn nói: "${heard}". ` + talk.feedback;
+  renderTalk();
 }
 
 // ---------- 3. LUYỆN NÓI ----------
