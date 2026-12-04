@@ -87,6 +87,7 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
   <button id="tab-flash" class="active" onclick="show('flash')">🃏 Thẻ lật</button>
   <button id="tab-fill" onclick="show('fill')">✏️ Điền từ</button>
   <button id="tab-quiz" onclick="show('quiz')">🧩 Trắc nghiệm</button>
+  <button id="tab-lookup" onclick="show('lookup')">🔎 Tra từ</button>
   <button id="tab-speak" onclick="show('speak')">🎤 Luyện nói</button>
   <button id="tab-words" onclick="show('words')">📝 Từ vựng</button>
   <button id="tab-stats" onclick="show('stats')">📊 Thống kê</button>
@@ -104,6 +105,18 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 
   <section id="sec-quiz" class="hidden">
     <div class="panel" id="quizMain"></div>
+  </section>
+
+  <section id="sec-lookup" class="hidden">
+    <div class="panel">
+      <h3 style="margin-top:0">🔎 Tra từ</h3>
+      <p class="muted">Nhập một từ tiếng Anh: app hiện nghĩa tiếng Việt, loại từ, phiên âm, nghĩa tiếng Anh, ví dụ và nút phát âm. Bạn có thể thêm từ đó vào danh sách.</p>
+      <div class="row">
+        <input id="lookIn" placeholder="Nhập từ, ví dụ: improve" style="flex:1" onkeydown="if (event.key === 'Enter') lookupWord()">
+        <button class="btn" onclick="lookupWord()">Tra</button>
+      </div>
+    </div>
+    <div class="panel" id="lookMain"></div>
   </section>
 
   <section id="sec-speak" class="hidden">
@@ -350,7 +363,7 @@ function say(text){
 function playRec(){ if (lastRec) new Audio(lastRec).play(); }
 
 // ---------- ĐIỀU HƯỚNG ----------
-const SECTIONS = ['flash', 'fill', 'quiz', 'speak', 'words', 'stats'];
+const SECTIONS = ['flash', 'fill', 'quiz', 'lookup', 'speak', 'words', 'stats'];
 function show(t){
   SECTIONS.forEach(x => {
     $('#sec-' + x).classList.toggle('hidden', x !== t);
@@ -359,6 +372,7 @@ function show(t){
   if (t === 'flash' && flash.queue.length === 0) startFlash();
   if (t === 'fill') nextFill();
   if (t === 'quiz' && (!quizCur || quizCur.done)) nextQuiz();
+  if (t === 'lookup') $('#lookIn').focus();
   if (t === 'speak') nextSpeak();
   if (t === 'words') renderWords();
   if (t === 'stats') renderStats();
@@ -653,6 +667,91 @@ function finishQuiz(c){
   c.w.forgot = !c.ok; // trả lời sai thì đưa vào danh sách "chưa nhớ"
   grade(c.w, c.ok);
   renderQuiz();
+}
+
+// ---------- 2c. TRA TỪ (nghĩa, loại từ, phiên âm, phát âm, ví dụ) ----------
+let lookupData = null;
+// Dịch một đoạn tiếng Anh sang tiếng Việt (MyMemory, miễn phí)
+async function translateVi(text){
+  try {
+    const r = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=en|vi');
+    if (!r.ok) return '';
+    const d = await r.json();
+    return (d && d.responseData && d.responseData.translatedText) || '';
+  } catch (e) { return ''; }
+}
+async function lookupWord(){
+  const w = $('#lookIn').value.trim().toLowerCase();
+  const out = $('#lookMain');
+  if (!w) return;
+  out.innerHTML = `<p class="sub">Đang tra từ "${esc(w)}"...</p>`;
+  let entries = null;
+  try {
+    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
+    if (r.ok) entries = await r.json();
+  } catch (e) {}
+  const vi = await translateVi(w);
+  if (!Array.isArray(entries) || !entries.length) {
+    lookupData = {word: w, vi, ipa: '', audio: '', pos: '', senses: []};
+    renderLookup();
+    return;
+  }
+  const ipa = entries.map(e => e.phonetic).find(Boolean)
+    || entries.flatMap(e => e.phonetics || []).map(p => p.text).find(Boolean) || '';
+  const audio = (entries.flatMap(e => e.phonetics || []).find(p => p.audio) || {}).audio || '';
+  const senses = [];
+  for (const e of entries) for (const m of e.meanings || []) {
+    const pos = POS_MAP[m.partOfSpeech] || m.partOfSpeech;
+    const defs = (m.definitions || []).slice(0, 2).map(d => ({def: d.definition, ex: d.example || ''}));
+    const s = senses.find(x => x.pos === pos);
+    if (s) s.defs.push(...defs); else senses.push({pos, defs});
+  }
+  senses.forEach(s => s.defs = s.defs.slice(0, 3));
+  lookupData = {word: w, vi, ipa, audio: audio ? (audio.startsWith('//') ? 'https:' + audio : audio) : '', pos: senses.map(s => s.pos).join('/'), senses};
+  renderLookup();
+  // dịch thêm một câu ví dụ sang tiếng Việt
+  const firstEx = senses.flatMap(s => s.defs).find(x => x.ex);
+  if (firstEx) translateVi(firstEx.ex).then(t => {
+    if (lookupData && lookupData.word === w) { lookupData.exVi = t; renderLookup(); }
+  });
+}
+function renderLookup(){
+  const d = lookupData;
+  if (!d) return;
+  const ex = d.senses.flatMap(s => s.defs).find(x => x.ex);
+  let h = `<div class="big" style="font-size:28px">${esc(d.word)}</div>
+    <div class="row" style="margin:6px 0">
+      ${d.pos ? `<span class="tag">${esc(d.pos)}</span>` : ''}
+      ${d.ipa ? `<span class="ipa">${esc(d.ipa)}</span>` : ''}
+      <button class="btn ghost small" onclick="playLookup()">🔊 Phát âm</button>
+    </div>
+    ${d.vi ? `<p><b>Nghĩa tiếng Việt:</b> ${esc(d.vi)}</p>` : ''}`;
+  if (d.senses.length) {
+    h += d.senses.map(s => `<div class="item" style="display:block"><b>${esc(s.pos)}</b>` +
+      s.defs.map(x => `<div>• ${esc(x.def)}${x.ex ? `<br><i class="muted">“${esc(x.ex)}”</i>` : ''}</div>`).join('') +
+      `</div>`).join('');
+  } else {
+    h += '<p class="sub">Từ điển tiếng Anh không có mục này. Bạn vẫn xem được nghĩa tiếng Việt ở trên.</p>';
+  }
+  if (ex) h += `<p><b>Ví dụ:</b> ${esc(ex.ex)}${d.exVi ? `<br><span class="muted">${esc(d.exVi)}</span>` : ''}</p>`;
+  h += `<div class="row" style="margin-top:12px"><button class="btn" onclick="addLookupToList()">➕ Thêm vào danh sách từ</button></div>`;
+  $('#lookMain').innerHTML = h;
+}
+function playLookup(){
+  const d = lookupData;
+  if (!d) return;
+  if (d.audio) new Audio(d.audio).play().catch(() => say(d.word));
+  else say(d.word);
+}
+function addLookupToList(){
+  const d = lookupData;
+  if (!d) return;
+  if (db.words.some(x => x.word.toLowerCase() === d.word)) { alert('Từ này đã có trong danh sách.'); return; }
+  const ex = d.senses.flatMap(s => s.defs).find(x => x.ex);
+  const meaning = d.vi || (d.senses[0] && d.senses[0].defs[0] ? d.senses[0].defs[0].def : '');
+  db.words.push(mk({word: d.word, pos: d.pos, ipa: d.ipa, meaning, example: ex ? ex.ex : '', note: 'Tra từ'}));
+  save();
+  alert('Đã thêm "' + d.word + '" vào danh sách. Bạn có thể sửa nghĩa ở mục Từ vựng.');
 }
 
 // ---------- 3. LUYỆN NÓI ----------
