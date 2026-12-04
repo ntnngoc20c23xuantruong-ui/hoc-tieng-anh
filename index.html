@@ -89,7 +89,6 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
   <button id="tab-quiz" onclick="show('quiz')">🧩 Trắc nghiệm</button>
   <button id="tab-lookup" onclick="show('lookup')">🔎 Tra từ</button>
   <button id="tab-game" onclick="show('game')">🎮 Trò chơi</button>
-  <button id="tab-talk" onclick="show('talk')">💬 Hội thoại</button>
   <button id="tab-speak" onclick="show('speak')">🎤 Luyện nói</button>
   <button id="tab-words" onclick="show('words')">📝 Từ vựng</button>
   <button id="tab-stats" onclick="show('stats')">📊 Thống kê</button>
@@ -123,10 +122,6 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 
   <section id="sec-game" class="hidden">
     <div class="panel" id="gameMain"></div>
-  </section>
-
-  <section id="sec-talk" class="hidden">
-    <div class="panel" id="talkMain"></div>
   </section>
 
   <section id="sec-speak" class="hidden">
@@ -208,6 +203,7 @@ label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
 <script>
 const $ = s => document.querySelector(s);
 const KEY = 'hoc-tieng-anh-v1';
+localStorage.removeItem('hoc-tieng-anh-gemini-key'); // dọn khóa Gemini cũ đã lưu trước đây
 const DAY = 86400000, MIN = 60000;
 const GAP = [0, 10*MIN, DAY, 3*DAY, 7*DAY, 14*DAY];
 
@@ -373,7 +369,7 @@ function say(text){
 function playRec(){ if (lastRec) new Audio(lastRec).play(); }
 
 // ---------- ĐIỀU HƯỚNG ----------
-const SECTIONS = ['flash', 'fill', 'quiz', 'lookup', 'game', 'talk', 'speak', 'words', 'stats'];
+const SECTIONS = ['flash', 'fill', 'quiz', 'lookup', 'game', 'speak', 'words', 'stats'];
 function show(t){
   SECTIONS.forEach(x => {
     $('#sec-' + x).classList.toggle('hidden', x !== t);
@@ -385,7 +381,6 @@ function show(t){
   if (t === 'lookup') $('#lookIn').focus();
   if (t === 'game') setGame(gameMode || 'scr'); // vào lại thì chơi lại từ đầu
   else clearInterval(tg.timer);
-  if (t === 'talk') renderChat();
   if (t === 'speak') nextSpeak();
   if (t === 'words') renderWords();
   if (t === 'stats') renderStats();
@@ -926,192 +921,6 @@ function renderTimed(){
     }).join('') + '</div>';
   if (tg.answered) h += `<div class="feedback ${tg.last.ok ? 'ok' : 'bad'}">${tg.last.ok ? '✅ Đúng!' : '❌ Chưa đúng. Nghĩa là: ' + esc(tg.last.correct)}</div>`;
   $('#gameMain').innerHTML = h;
-}
-
-// ---------- 2e. HỘI THOẠI TỰ DO (Gemini; khóa API lưu trong trình duyệt trên máy này) ----------
-const CHAT_TOPICS = ['Gọi món ở quán cà phê', 'Giới thiệu bản thân', 'Đi du lịch', 'Công việc và học tập', 'Sở thích hằng ngày', 'Hỏi đường và đi lại'];
-const GEMINI_MODEL = 'gemini-2.5-flash';
-const GEMINI_KEY_NAME = 'hoc-tieng-anh-gemini-key';
-let chat = {topic: '', history: [], log: [], busy: false, status: '', errors: [], ended: false};
-const JUDGE_SYSTEM = 'You are a strict but fair English teacher for Vietnamese learners. You evaluate one learner sentence at a time and reply with JSON only.';
-function chatSystem(topic){
-  return `You are a friendly English conversation partner for a Vietnamese learner at about B1 level. Topic: ${topic}. Reply in natural, simple spoken English, 1 to 3 short sentences, and always end with one follow-up question to keep the conversation going. Never correct the learner inside your reply and never write Vietnamese.`;
-}
-function geminiKey(){ return localStorage.getItem(GEMINI_KEY_NAME) || ''; }
-function saveGeminiKey(){
-  const v = ($('#geminiIn') || {}).value || '';
-  if (!v.trim()) { chat.status = 'Hãy dán khóa vào ô trước.'; renderChat(); return; }
-  localStorage.setItem(GEMINI_KEY_NAME, v.trim());
-  chat.status = '';
-  renderChat();
-}
-function clearGeminiKey(){
-  localStorage.removeItem(GEMINI_KEY_NAME);
-  chat.status = 'Đã xóa khóa khỏi trình duyệt này.';
-  renderChat();
-}
-// Gọi Gemini: system là lời dặn, contents là lịch sử [{role: 'user'|'model', text}]
-async function geminiCall(system, contents){
-  const key = geminiKey();
-  if (!key) throw new Error('Chưa có khóa Gemini.');
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json', 'x-goog-api-key': key},
-    body: JSON.stringify({
-      systemInstruction: {parts: [{text: system}]},
-      contents: contents.map(c => ({role: c.role, parts: [{text: c.text}]}))
-    })
-  });
-  if (!r.ok) {
-    if (r.status === 400 || r.status === 403) throw new Error('khóa không hợp lệ hoặc không có quyền (mã ' + r.status + ')');
-    if (r.status === 429) throw new Error('đã hết lượt dùng miễn phí hôm nay (mã 429), hãy thử lại sau');
-    throw new Error('Gemini trả lỗi mã ' + r.status);
-  }
-  const d = await r.json();
-  const cand = d.candidates && d.candidates[0];
-  return cand && cand.content ? cand.content.parts.map(p => p.text || '').join('').trim() : '';
-}
-// Kiểm tra ngữ pháp bằng LanguageTool (miễn phí). Trả về danh sách lỗi, hoặc null nếu không kết nối được
-async function checkGrammar(text){
-  try {
-    const r = await fetch('https://api.languagetool.org/v2/check', {method: 'POST', body: new URLSearchParams({text, language: 'en-US'})});
-    if (!r.ok) return null;
-    const d = await r.json();
-    return d.matches.filter(m => !m.rule || m.rule.issueType !== 'style')
-      .map(m => ({msg: m.message, fix: (m.replacements && m.replacements[0]) ? m.replacements[0].value : ''}));
-  } catch (e) { return null; }
-}
-async function startChat(topic){
-  topic = String(topic || '').trim();
-  if (!topic) { chat.status = 'Hãy chọn hoặc gõ một chủ đề.'; renderChat(); return; }
-  if (!geminiKey()) { chat.status = 'Hãy dán khóa Gemini trước.'; renderChat(); return; }
-  chat = {topic, history: [], log: [], busy: true, status: 'Đang mở hội thoại...', errors: [], ended: false};
-  renderChat();
-  try {
-    const first = await geminiCall(chatSystem(topic), [{role: 'user', text: 'Open the conversation with one short, friendly line about the topic.'}]);
-    chat.history.push({role: 'model', text: first});
-    chat.log.push({who: 'ai', text: first});
-    say(first);
-    chat.status = '';
-  } catch (e) {
-    chat.topic = ''; chat.status = 'Lỗi: ' + e.message;
-  }
-  chat.busy = false;
-  renderChat();
-}
-// Chấm một câu của bạn: Gemini trả về JSON (điểm, cách nói đúng, lỗi); null nếu không chấm được
-async function judgeSentence(sentence, lastAi){
-  try {
-    const raw = await geminiCall(JUDGE_SYSTEM, [{role: 'user', text:
-      `Topic: ${chat.topic}. Previous AI line: "${lastAi}". Learner sentence: "${sentence}".\n` +
-      'Return ONLY a JSON object: {"score": <1-10 for correctness and naturalness>, "corrected": "<corrected sentence with the same meaning>", "issues": [{"type": "grammar" | "word" | "natural", "original": "<wrong part>", "fix": "<better wording>", "why_vi": "<short reason in Vietnamese>"}]}. ' +
-      'Use an empty issues list if the sentence is correct and natural. Do not invent errors.'}]);
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) return null;
-    const d = JSON.parse(m[0]);
-    return {score: Number(d.score) || null, corrected: String(d.corrected || ''), issues: Array.isArray(d.issues) ? d.issues : []};
-  } catch (e) { return null; }
-}
-async function sendChat(text){
-  text = String(text || '').trim();
-  if (!text || chat.busy || !chat.topic || chat.ended) return;
-  const lastAi = [...chat.log].reverse().find(m => m.who === 'ai');
-  const me = {who: 'me', text, fb: null};
-  chat.log.push(me);
-  chat.history.push({role: 'user', text});
-  chat.busy = true; chat.status = 'Đang chấm câu của bạn...';
-  renderChat();
-  const [lt, judged] = await Promise.all([checkGrammar(text), judgeSentence(text, lastAi ? lastAi.text : '')]);
-  const extra = (lt || []).map(g => ({type: 'grammar', original: '', fix: g.fix, why_vi: 'Kiểm tra tự động: ' + g.msg}));
-  const all = [...(judged ? judged.issues : []), ...extra];
-  me.fb = {score: judged ? judged.score : null, corrected: judged ? judged.corrected : '', issues: all,
-    judgeFailed: !judged, ltFailed: lt === null};
-  chat.errors.push(...all);
-  chat.status = 'AI đang trả lời...';
-  renderChat();
-  try {
-    const reply = await geminiCall(chatSystem(chat.topic), chat.history);
-    chat.history.push({role: 'model', text: reply});
-    chat.log.push({who: 'ai', text: reply});
-    say(reply);
-    chat.status = '';
-  } catch (e) { chat.status = 'Lỗi: ' + e.message; }
-  chat.busy = false;
-  renderChat();
-}
-function chatListen(){
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { alert('Trình duyệt này không hỗ trợ nhận giọng nói. Hãy dùng Chrome hoặc Edge.'); return; }
-  const rec = new SR();
-  rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
-  chat.status = 'Đang nghe...'; renderChat();
-  rec.onresult = e => { chat.status = ''; sendChat(e.results[0][0].transcript); };
-  rec.onerror = () => { chat.status = 'Không nghe rõ, hãy thử lại.'; renderChat(); };
-  rec.onend = () => { if (chat.status === 'Đang nghe...') { chat.status = ''; renderChat(); } };
-  rec.start();
-}
-function endChat(){ chat.ended = true; renderChat(); }
-function fbHtml(fb){
-  if (!fb) return '';
-  if (fb.judgeFailed) return '<div class="muted" style="font-size:13px;text-align:left">Chưa chấm được câu này.</div>';
-  let s = `<div style="text-align:left;margin-top:4px;font-size:14px">${fb.score ? `<b>Điểm: ${fb.score}/10</b>` : ''}`;
-  if (fb.corrected) s += `<div>Nên nói: <i>${esc(fb.corrected)}</i></div>`;
-  s += fb.issues.map(i => `<div class="muted">• ${i.original ? '"' + esc(i.original) + '" ' : ''}${i.fix ? '→ ' + esc(i.fix) + ' ' : ''}— ${esc(i.why_vi || '')}</div>`).join('');
-  if (fb.ltFailed) s += '<div class="muted">Kiểm tra ngữ pháp tự động không kết nối được.</div>';
-  return s + '</div>';
-}
-function renderSummary(){
-  const mine = chat.log.filter(m => m.who === 'me');
-  const scores = mine.filter(m => m.fb && m.fb.score).map(m => m.fb.score);
-  const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '—';
-  const counts = {};
-  chat.errors.forEach(i => {
-    const k = (i.original ? i.original + ' → ' : '') + (i.fix || i.why_vi || '');
-    counts[k] = (counts[k] || 0) + 1;
-  });
-  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
-  return `<div class="feedback ok" style="margin-top:12px">Bạn đã nói ${mine.length} câu. Điểm trung bình: <b>${avg}/10</b>.</div>
-    <p><b>Những lỗi cần nhớ:</b></p>` +
-    (top.length ? top.map(([k, c]) => `<div>• ${esc(k)} ${c > 1 ? `<span class="tag">×${c}</span>` : ''}</div>`).join('') : '<p>Không có lỗi đáng kể nào.</p>') +
-    `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="chat.ended = false; renderChat()">Tiếp tục nói</button></div>`;
-}
-function renderKeySetup(){
-  return `<div class="panel" style="background:#fbfbff">
-    <p><b>Bước 1.</b> Mở trang <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">aistudio.google.com/app/apikey</a> bằng tài khoản Google của bạn và tạo khóa (Create API key).</p>
-    <p><b>Bước 2.</b> Dán khóa vào ô dưới đây và bấm Lưu. Khóa chỉ được lưu trong trình duyệt trên máy này, không đưa vào mã nguồn. Đừng gửi khóa cho ai khác.</p>
-    <div class="row"><input id="geminiIn" type="password" placeholder="Dán khóa Gemini vào đây" style="flex:1" autocomplete="off"><button class="btn" onclick="saveGeminiKey()">Lưu</button></div>
-    <p class="muted" style="font-size:13px">Lưu ý: nội dung bạn nói sẽ được gửi tới Google Gemini để trả lời và chấm. Gemini có giới hạn lượt dùng miễn phí mỗi ngày.</p>
-  </div>`;
-}
-function renderChat(){
-  const box = $('#talkMain');
-  if (!chat.topic) {
-    box.innerHTML = (geminiKey() ? '' : renderKeySetup()) +
-      `<p class="sub">Chọn chủ đề rồi nói chuyện tự do với AI Gemini. AI trả lời tự nhiên, và mỗi câu bạn nói được chấm về ngữ pháp và cách diễn đạt.</p>
-      <div class="row" style="flex-wrap:wrap;margin:10px 0">${CHAT_TOPICS.map(t => `<button class="btn ghost small" onclick="startChat(${jsa(t)})">${esc(t)}</button>`).join('')}</div>
-      <div class="row"><input id="chatTopic" placeholder="Hoặc gõ chủ đề bạn muốn, ví dụ: phỏng vấn xin việc" style="flex:1"><button class="btn" onclick="startChat($('#chatTopic').value)">Bắt đầu</button></div>
-      ${geminiKey() ? `<p class="muted" style="font-size:13px;margin-top:10px">Đã lưu khóa Gemini trên máy này. <a href="#" onclick="clearGeminiKey(); return false;">Xóa khóa</a></p>` : ''}
-      ${chat.status ? `<div class="feedback bad" style="margin-top:12px">${esc(chat.status)}</div>` : ''}`;
-    return;
-  }
-  let h = `<div class="row" style="justify-content:space-between"><b>💬 ${esc(chat.topic)}</b>
-    <div class="row">${chat.ended ? '' : '<button class="btn ghost small" onclick="endChat()">Kết thúc và xem tổng kết</button>'}<button class="btn ghost small" onclick="chat.topic = ''; chat.status = ''; renderChat()">Chủ đề khác</button></div></div>
-    <p class="muted" style="font-size:13px">App chấm ngữ pháp và cách diễn đạt, nhưng chưa chấm được phát âm từng âm.</p>`;
-  if (chat.ended) {
-    h += renderSummary();
-  } else {
-    h += '<div style="margin-top:12px">' + chat.log.map(m => m.who === 'ai'
-      ? `<div style="margin:8px 0;text-align:left"><span class="muted" style="font-size:12px">AI</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:#f3f4f8;max-width:85%">${esc(m.text)}</div></div>`
-      : `<div style="margin:8px 0;text-align:right"><span class="muted" style="font-size:12px">Bạn</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:#e8edff;max-width:85%;text-align:left">${esc(m.text)}</div>${fbHtml(m.fb)}</div>`
-    ).join('') + '</div>';
-    h += `<div class="row" style="margin-top:12px"><input id="chatIn" placeholder="Nói hoặc gõ tiếng Anh..." style="flex:1" onkeydown="if (event.key === 'Enter') sendChat(this.value)" ${chat.busy ? 'disabled' : ''}>
-      <button class="btn" onclick="sendChat($('#chatIn').value)" ${chat.busy ? 'disabled' : ''}>Gửi</button>
-      <button class="btn ghost" onclick="chatListen()" ${chat.busy ? 'disabled' : ''}>🎤</button></div>`;
-    if (chat.status) h += `<p class="muted" style="margin-top:8px">${esc(chat.status)}</p>`;
-  }
-  box.innerHTML = h;
-  const inp = $('#chatIn');
-  if (inp && !chat.busy) inp.focus();
 }
 
 // ---------- 3. LUYỆN NÓI ----------
