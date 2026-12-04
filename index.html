@@ -708,18 +708,37 @@ async function lookupWord(){
   }
   senses.forEach(s => s.defs = s.defs.slice(0, 3));
   const example = pickExample(w, senses);
-  lookupData = {word: w, vi, ipa, audio: audio ? (audio.startsWith('//') ? 'https:' + audio : audio) : '', pos: senses.map(s => s.pos).join('/'), senses, example};
+  lookupData = {word: w, vi, ipa, audio: audio ? (audio.startsWith('//') ? 'https:' + audio : audio) : '', pos: senses.map(s => s.pos).join('/'), senses, example, examples: []};
   addLookupToList(true); // tự lưu từ đã tra vào danh sách (nếu chưa có)
   renderLookup();
-  // dịch thêm câu ví dụ sang tiếng Việt
-  if (example) translateVi(example).then(t => {
-    if (lookupData && lookupData.word === w) { lookupData.exVi = t; renderLookup(); }
+  // câu ví dụ đơn giản có bản dịch tiếng Việt (Tatoeba)
+  fetchExamples(w).then(list => {
+    if (!lookupData || lookupData.word !== w) return;
+    lookupData.examples = list;
+    const item = db.words.find(x => x.word.toLowerCase() === w);
+    if (item && item.note === 'Tra từ' && list.length) { item.example = list[0].en; save(); }
+    renderLookup();
   });
+}
+// Lấy câu tiếng Anh ngắn, có chứa từ, kèm bản dịch tiếng Việt (Tatoeba, dữ liệu mở)
+async function fetchExamples(word){
+  try {
+    const r = await fetch('https://tatoeba.org/en/api_v0/search?from=eng&to=vie&query=' + encodeURIComponent(word));
+    if (!r.ok) return [];
+    const d = await r.json();
+    const re = new RegExp('\\b' + escRe(word) + '\\b', 'i');
+    return (d.results || [])
+      .filter(x => re.test(x.text) && x.text.length <= 80)
+      .map(x => ({en: x.text, vi: (x.translations || []).flat().filter(t => t.lang === 'vie').map(t => t.text)[0] || ''}))
+      .filter(x => x.vi)
+      .sort((a, b) => a.en.length - b.en.length)
+      .slice(0, 3);
+  } catch (e) { return []; }
 }
 function renderLookup(){
   const d = lookupData;
   if (!d) return;
-  const ex = d.example ? {ex: d.example} : null;
+  const exs = d.examples && d.examples.length ? d.examples : (d.example ? [{en: d.example, vi: ''}] : []);
   let h = `<div class="big" style="font-size:28px">${esc(d.word)}</div>
     <div class="row" style="margin:6px 0">
       ${d.pos ? `<span class="tag">${esc(d.pos)}</span>` : ''}
@@ -734,7 +753,9 @@ function renderLookup(){
   } else {
     h += '<p class="sub">Từ điển tiếng Anh không có mục này. Bạn vẫn xem được nghĩa tiếng Việt ở trên.</p>';
   }
-  if (ex) h += `<p><b>Ví dụ:</b> ${esc(ex.ex)}${d.exVi ? `<br><span class="muted">${esc(d.exVi)}</span>` : ''}</p>`;
+  if (exs.length) {
+    h += '<p><b>Ví dụ:</b></p>' + exs.map(x => `<div style="margin:6px 0">• ${esc(x.en)}${x.vi ? `<br><span class="muted">${esc(x.vi)}</span>` : ''}</div>`).join('');
+  }
   h += inList(d.word)
     ? '<p class="muted" style="margin-top:12px">✅ Từ này đã có trong danh sách từ của bạn.</p>'
     : `<div class="row" style="margin-top:12px"><button class="btn" onclick="addLookupToList()">➕ Thêm vào danh sách từ</button></div>`;
