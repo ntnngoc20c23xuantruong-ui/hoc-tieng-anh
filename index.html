@@ -385,7 +385,7 @@ function show(t){
   if (t === 'lookup') $('#lookIn').focus();
   if (t === 'game') setGame(gameMode || 'scr'); // vào lại thì chơi lại từ đầu
   else clearInterval(tg.timer);
-  if (t === 'talk') renderTalk();
+  if (t === 'talk') renderChat();
   if (t === 'speak') nextSpeak();
   if (t === 'words') renderWords();
   if (t === 'stats') renderStats();
@@ -928,114 +928,27 @@ function renderTimed(){
   $('#gameMain').innerHTML = h;
 }
 
-// ---------- 2e. HỘI THOẠI (luyện phản xạ nói qua lại) ----------
-const SCENES = [
-  {title: '☕ Gọi cà phê', steps: [
-    {say: 'Hi! Welcome. What can I get for you today?', opts: [
-      {t: "I'd like a large latte, please.", ok: true},
-      {t: 'Latte.', ok: false, tip: 'Nói cụt quá. Hãy nói cả câu lịch sự: "I\'d like..." hoặc "Can I have...?"'},
-      {t: 'Give me coffee now!', ok: false, tip: 'Nghe hơi thô lỗ. Thêm "please" và nói nhẹ nhàng hơn.'}]},
-    {say: 'Would you like it hot or iced?', opts: [
-      {t: 'Hot, please.', ok: true},
-      {t: "I'd like it iced, please.", ok: true},
-      {t: 'Hot or cold.', ok: false, tip: 'Hãy trả lời đúng: chọn hot hoặc iced.'}]},
-    {say: 'Would you like anything else, like a muffin?', opts: [
-      {t: "No, thanks. That's all.", ok: true},
-      {t: 'Yes, a blueberry muffin, please.', ok: true},
-      {t: 'Muffin?', ok: false, tip: 'Hãy trả lời đầy đủ: "Yes, please" hoặc "No, thanks".'}]},
-    {say: "That's four dollars fifty. Have a nice day!", opts: [
-      {t: 'Thank you! Have a nice day too.', ok: true},
-      {t: 'Bye.', ok: false, tip: 'Hãy đáp lại lời chúc: "Thank you! You too."'}]}
-  ]},
-  {title: '👋 Làm quen', steps: [
-    {say: "Hi, I don't think we've met. I'm Anna.", opts: [
-      {t: 'Nice to meet you, Anna. My name is Minh.', ok: true},
-      {t: 'Hi.', ok: false, tip: 'Chào lại được, nhưng nên nói tên mình để cuộc trò chuyện tiếp tục.'},
-      {t: 'Who are you?', ok: false, tip: 'Câu này nghe như thẩm vấn. Hãy giới thiệu tên trước.'}]},
-    {say: 'What do you do for a living?', opts: [
-      {t: "I'm a teacher. What about you?", ok: true},
-      {t: 'I work in an office.', ok: true},
-      {t: 'Teacher.', ok: false, tip: 'Hãy nói cả câu: "I\'m a teacher."'}]},
-    {say: 'Really? How long have you been doing that?', opts: [
-      {t: 'For about three years now.', ok: true},
-      {t: 'Three years.', ok: false, tip: 'Đúng ý nhưng nói cả câu tự nhiên hơn: "For about three years."'}]},
-    {say: 'That sounds interesting! We should grab a coffee sometime.', opts: [
-      {t: 'Sure, I would love that. When are you free?', ok: true},
-      {t: 'Yes.', ok: false, tip: 'Hãy trả lời kèm lý do hoặc hỏi lại thời gian.'}]}
-  ]},
-  {title: '🗺️ Hỏi đường', steps: [
-    {say: 'Hello! Can I help you with something?', opts: [
-      {t: 'Excuse me, could you tell me where the train station is?', ok: true},
-      {t: 'Where station?', ok: false, tip: 'Hãy hỏi bằng câu đầy đủ: "Could you tell me where ... is?"'},
-      {t: 'Hey, station here?', ok: false, tip: 'Hãy mở đầu lịch sự bằng "Excuse me".'}]},
-    {say: 'Sure. Go straight, then turn left at the bank.', opts: [
-      {t: 'Thank you so much! Is it far from here?', ok: true},
-      {t: 'Okay.', ok: false, tip: 'Hãy cảm ơn hoặc hỏi thêm để cuộc trò chuyện tiếp tục.'}]},
-    {say: 'It is about ten minutes on foot.', opts: [
-      {t: 'Great, thanks for your help!', ok: true},
-      {t: 'Ten minutes.', ok: false, tip: 'Hãy đáp lại bằng câu đầy đủ, ví dụ: "Great, thank you!"'}]}
-  ]}
-];
-let talk = {sc: null, step: 0, log: [], opts: [], feedback: '', done: false, listening: false};
-function talkMenu(){
-  return '<p class="sub">Chọn một tình huống. App nói trước, bạn trả lời bằng cách bấm đáp án hoặc nói thành tiếng. Trả lời chưa đúng thì app gợi ý để bạn trả lời lại.</p>' +
-    SCENES.map((s, i) => `<button class="btn ghost" style="margin:4px" onclick="startTalk(${i})">${esc(s.title)}</button>`).join('');
+// ---------- 2e. HỘI THOẠI TỰ DO (AI có sẵn trong Chrome; chấm kết hợp AI và LanguageTool) ----------
+const CHAT_TOPICS = ['Gọi món ở quán cà phê', 'Giới thiệu bản thân', 'Đi du lịch', 'Công việc và học tập', 'Sở thích hằng ngày', 'Hỏi đường và đi lại'];
+let chat = {topic: '', session: null, judge: null, log: [], busy: false, status: '', errors: [], ended: false};
+const JUDGE_SYSTEM = 'You are a strict but fair English teacher for Vietnamese learners. You evaluate one learner sentence at a time and reply with JSON only.';
+function chatSystem(topic){
+  return `You are a friendly English conversation partner for a Vietnamese learner at about B1 level. Topic: ${topic}. Reply in natural, simple spoken English, 1 to 3 short sentences, and always end with one follow-up question to keep the conversation going. Never correct the learner inside your reply and never write Vietnamese.`;
 }
-function startTalk(i){
-  const first = SCENES[i].steps[0];
-  talk = {sc: i, step: 0, log: [{who: 'ai', text: first.say}], opts: shuffle(first.opts), feedback: '', done: false, listening: false};
-  say(first.say);
-  renderTalk();
+const getLM = () => window.LanguageModel || (window.ai && window.ai.languageModel) || null;
+function normAvail(s){
+  if (s === 'available' || s === 'readily') return 'available';
+  if (s === 'downloadable' || s === 'downloading' || s === 'after-download') return 'downloadable';
+  if (s === 'unknown') return 'unknown';
+  return 'unavailable';
 }
-function renderTalk(){
-  const box = $('#talkMain');
-  if (talk.sc === null) { box.innerHTML = talkMenu(); return; }
-  const sc = SCENES[talk.sc];
-  let h = `<div class="row" style="justify-content:space-between"><b>${esc(sc.title)}</b><button class="btn ghost small" onclick="talk.sc = null; renderTalk()">Đổi tình huống</button></div>`;
-  h += '<div style="margin-top:12px">' + talk.log.map(m => m.who === 'tip' ? `<div class="muted" style="font-size:13px;margin:4px 0">💡 ${esc(m.text)}</div>` : `<div style="margin:8px 0;text-align:${m.who === 'me' ? 'right' : 'left'}"><span class="muted" style="font-size:12px">${m.who === 'me' ? 'Bạn' : 'App'}</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:${m.who === 'me' ? '#e8edff' : '#f3f4f8'};max-width:85%">${esc(m.text)}</div></div>`).join('') + '</div>';
-  if (talk.done) {
-    h += `<div class="feedback ok" style="margin-top:12px">🎉 Bạn đã hoàn thành tình huống này!</div>
-      <div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="startTalk(${talk.sc})">Làm lại</button><button class="btn ghost" onclick="talk.sc = null; renderTalk()">Tình huống khác</button></div>`;
-  } else {
-    h += '<div class="quiz-opts">' + talk.opts.map((o, i) => `<button class="quiz-opt" onclick="chooseTalk(${i})">${esc(o.t)}</button>`).join('') + '</div>';
-    h += `<div class="row" style="justify-content:center;margin-top:10px"><button class="btn" onclick="talkListen()" ${talk.listening ? 'disabled' : ''}>${talk.listening ? '🎤 Đang nghe...' : '🎤 Nói câu trả lời'}</button><button class="btn ghost" onclick="say(SCENES[talk.sc].steps[talk.step].say)">🔊 Nghe lại</button></div>`;
-    h += `<div class="row" style="margin-top:10px"><input id="talkIn" placeholder="Hoặc tự gõ câu trả lời (câu đầy đủ, đúng chủ đề)" style="flex:1" onkeydown="if (event.key === 'Enter') submitTalk()"><button class="btn" onclick="submitTalk()" ${talk.checking ? 'disabled' : ''}>${talk.checking ? 'Đang kiểm tra...' : 'Gửi'}</button></div>`;
-    if (talk.feedback) h += `<div class="feedback bad" style="margin-top:10px">${esc(talk.feedback).replace(/\n/g, '<br>')}</div>`;
-  }
-  box.innerHTML = h;
+async function lmAvailability(LM){
+  try {
+    if (LM.availability) return normAvail(await LM.availability());
+    if (LM.capabilities) return normAvail((await LM.capabilities()).available);
+  } catch (e) {}
+  return 'unknown';
 }
-function chooseTalk(i){
-  if (talk.done || talk.sc === null) return;
-  const o = talk.opts[i];
-  if (!o.ok) { talk.feedback = o.tip || 'Chưa phù hợp, hãy thử câu khác.'; renderTalk(); return; }
-  advanceTalk(o.t);
-}
-function advanceTalk(text){
-  talk.log.push({who: 'me', text});
-  talk.feedback = '';
-  talk.step++;
-  const steps = SCENES[talk.sc].steps;
-  if (talk.step >= steps.length) { talk.done = true; renderTalk(); return; }
-  talk.opts = shuffle(steps[talk.step].opts);
-  talk.log.push({who: 'ai', text: steps[talk.step].say});
-  say(steps[talk.step].say);
-  renderTalk();
-}
-// Từ khóa chủ đề cho từng bước của mỗi tình huống (câu trả lời tự do phải dùng ít nhất một từ trong danh sách)
-const TALK_TOPIC = [
-  [['coffee','latte','drink','order','get','cup','tea','juice','size','large','small'],
-   ['hot','iced','cold','warm','coffee','latte','drink','ice','temperature'],
-   ['muffin','cake','anything','else','snack','cookie','bagel','nothing','more'],
-   ['thank','thanks','day','bye','welcome','great','you','too']],
-  [['name','meet','nice','anna','minh','hello','hi','pleasure','called','my','am'],
-   ['teacher','work','job','office','engineer','student','doctor','nurse','company','study','what','do'],
-   ['years','year','months','long','since','weeks','ago','time','ever'],
-   ['coffee','sure','love','free','week','time','tomorrow','sometime','day','when','great']],
-  [['station','train','bus','where','excuse','tell','way','far','location','directions','help','ask'],
-   ['thank','thanks','far','how','walk','minutes','near','distance','bus','walking','great'],
-   ['great','thanks','help','minutes','walk','thank','appreciate']]
-];
-const TALK_STOP = new Set(['i','a','an','the','is','are','was','am','you','it','to','of','and','or','for','with','in','on','at','my','me','we','they','he','she','that','this','please','thanks','thank','so','much','do','does','what','how','can','could','would','will','be','have','has','not','no','yes','about','from','like','just','now','there','here']);
 // Kiểm tra ngữ pháp bằng LanguageTool (miễn phí). Trả về danh sách lỗi, hoặc null nếu không kết nối được
 async function checkGrammar(text){
   try {
@@ -1046,65 +959,134 @@ async function checkGrammar(text){
       .map(m => ({msg: m.message, fix: (m.replacements && m.replacements[0]) ? m.replacements[0].value : ''}));
   } catch (e) { return null; }
 }
-// Từ đồng nghĩa lấy từ dictionaryapi.dev
-async function synonymsFor(word){
+async function startChat(topic){
+  topic = String(topic || '').trim();
+  if (!topic) { chat.status = 'Hãy chọn hoặc gõ một chủ đề.'; renderChat(); return; }
+  const LM = getLM();
+  if (!LM) { chat.status = 'Trình duyệt này chưa có AI tích hợp. Hãy dùng Chrome phiên bản mới.'; renderChat(); return; }
+  const av = await lmAvailability(LM);
+  if (av === 'unavailable') { chat.status = 'Máy này chưa chạy được AI của Chrome (cần Chrome mới và máy đủ mạnh).'; renderChat(); return; }
+  chat = {topic, session: null, judge: null, log: [], busy: true,
+    status: av === 'downloadable' ? 'Đang tải mô hình AI lần đầu, có thể mất vài phút...' : 'Đang khởi tạo AI...', errors: [], ended: false};
+  renderChat();
   try {
-    const r = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(word));
-    if (!r.ok) return [];
-    const d = await r.json();
-    const out = [];
-    d.forEach(e => (e.meanings || []).forEach(m => (m.synonyms || []).forEach(s => {
-      if (out.length < 3 && s.toLowerCase() !== word && !out.includes(s)) out.push(s);
-    })));
-    return out;
-  } catch (e) { return []; }
-}
-// Chấm câu tự do: ngữ pháp + đúng chủ đề + gợi ý từ đồng nghĩa. Đạt thì sang bước tiếp theo.
-async function checkFreeAnswer(text, spoken){
-  if (talk.sc === null || talk.done || talk.checking) return;
-  const sc = talk.sc, st = talk.step;
-  talk.checking = true; renderTalk();
-  const tk = toks(text);
-  const topicOk = tk.some(t => (TALK_TOPIC[sc][st] || []).includes(t));
-  const grammar = await checkGrammar(text);
-  const words = [...new Set(tk.filter(t => t.length >= 4 && !TALK_STOP.has(t)))].slice(0, 2);
-  const syn = [];
-  for (const w of words) {
-    const s = await synonymsFor(w);
-    if (s.length) syn.push(`"${w}" có thể thay bằng: ${s.join(', ')}`);
+    const opts = {expectedInputs: [{type: 'text', languages: ['en']}], expectedOutputs: [{type: 'text', languages: ['en']}]};
+    chat.session = await LM.create({...opts, initialPrompts: [{role: 'system', content: chatSystem(topic)}]});
+    chat.judge = await LM.create({...opts, initialPrompts: [{role: 'system', content: JUDGE_SYSTEM}]});
+  } catch (e) {
+    chat.busy = false; chat.status = 'Không mở được AI: ' + (e && e.message ? e.message : e);
+    renderChat(); return;
   }
-  talk.checking = false;
-  if (talk.sc !== sc || talk.step !== st) return; // đã đổi tình huống trong lúc chờ
-  const lines = [];
-  if (spoken) lines.push('Bạn nói: "' + text + '". Lưu ý: app chỉ nhận ra chữ, chưa chấm được phát âm từng âm.');
-  if (grammar === null) lines.push('Chưa kiểm tra được ngữ pháp (cần kết nối mạng).');
-  else grammar.forEach(g => lines.push('Ngữ pháp: ' + g.msg + (g.fix ? ` → nên viết: "${g.fix}"` : '')));
-  if (!topicOk) lines.push('Chưa đúng chủ đề: hãy trả lời đúng câu app vừa hỏi.');
-  lines.push(...syn);
-  const ok = grammar !== null && grammar.length === 0 && topicOk;
-  if (ok) {
-    if (lines.length) talk.log.push({who: 'tip', text: lines.join(' · ')});
-    advanceTalk(text);
-  } else {
-    talk.feedback = lines.join('\n');
-    renderTalk();
-  }
+  try {
+    const first = (await chat.session.prompt('Open the conversation with one short, friendly line about the topic.')).trim();
+    chat.log.push({who: 'ai', text: first});
+    say(first);
+  } catch (e) { chat.status = 'Lỗi khi AI mở đầu: ' + (e && e.message ? e.message : e); }
+  chat.busy = false;
+  if (!chat.status || chat.log.length) chat.status = '';
+  renderChat();
 }
-function submitTalk(){
-  const v = $('#talkIn').value.trim();
-  if (v) checkFreeAnswer(v, false);
+// Chấm một câu của bạn bằng AI (trả về JSON đã đọc được), hoặc null nếu không chấm được
+async function judgeSentence(sentence, lastAi){
+  try {
+    const raw = await chat.judge.prompt(
+      `Topic: ${chat.topic}. Previous AI line: "${lastAi}". Learner sentence: "${sentence}".\n` +
+      'Return ONLY a JSON object: {"score": <1-10 for correctness and naturalness>, "corrected": "<corrected sentence with the same meaning>", "issues": [{"type": "grammar" | "word" | "natural", "original": "<wrong part>", "fix": "<better wording>", "why_vi": "<short reason in Vietnamese>"}]}. ' +
+      'Use an empty issues list if the sentence is correct and natural. Do not invent errors.');
+    const m = raw.match(/\{[\s\S]*\}/);
+    if (!m) return null;
+    const d = JSON.parse(m[0]);
+    return {score: Number(d.score) || null, corrected: String(d.corrected || ''), issues: Array.isArray(d.issues) ? d.issues : []};
+  } catch (e) { return null; }
 }
-// Nghe câu nói của bạn rồi khớp với đáp án gần nhất (dựa trên các từ nghe được)
-function talkListen(){
+async function sendChat(text){
+  text = String(text || '').trim();
+  if (!text || chat.busy || !chat.session || chat.ended) return;
+  const lastAi = [...chat.log].reverse().find(m => m.who === 'ai');
+  const me = {who: 'me', text, fb: null};
+  chat.log.push(me);
+  chat.busy = true; chat.status = 'Đang chấm câu của bạn...';
+  renderChat();
+  const [lt, judged] = await Promise.all([checkGrammar(text), judgeSentence(text, lastAi ? lastAi.text : '')]);
+  const extra = (lt || []).map(g => ({type: 'grammar', original: '', fix: g.fix, why_vi: 'Kiểm tra tự động: ' + g.msg}));
+  const all = [...(judged ? judged.issues : []), ...extra];
+  me.fb = {score: judged ? judged.score : null, corrected: judged ? judged.corrected : '', issues: all,
+    judgeFailed: !judged, ltFailed: lt === null};
+  chat.errors.push(...all);
+  chat.status = 'AI đang trả lời...';
+  renderChat();
+  try {
+    const reply = (await chat.session.prompt(text)).trim();
+    chat.log.push({who: 'ai', text: reply});
+    say(reply);
+  } catch (e) { chat.status = 'Lỗi khi AI trả lời: ' + (e && e.message ? e.message : e); }
+  chat.busy = false;
+  if (chat.status === 'AI đang trả lời...') chat.status = '';
+  renderChat();
+}
+function chatListen(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { alert('Trình duyệt này không hỗ trợ nhận giọng nói. Hãy dùng Chrome hoặc Edge.'); return; }
   const rec = new SR();
   rec.lang = 'en-US'; rec.interimResults = false; rec.maxAlternatives = 1;
-  talk.listening = true; renderTalk();
-  rec.onresult = e => { talk.listening = false; checkFreeAnswer(e.results[0][0].transcript, true); };
-  rec.onerror = () => { talk.listening = false; talk.feedback = 'Không nghe rõ. Hãy thử lại hoặc bấm câu trả lời.'; renderTalk(); };
-  rec.onend = () => { if (talk.listening) { talk.listening = false; renderTalk(); } };
+  chat.status = 'Đang nghe...'; renderChat();
+  rec.onresult = e => { chat.status = ''; sendChat(e.results[0][0].transcript); };
+  rec.onerror = () => { chat.status = 'Không nghe rõ, hãy thử lại.'; renderChat(); };
+  rec.onend = () => { if (chat.status === 'Đang nghe...') { chat.status = ''; renderChat(); } };
   rec.start();
+}
+function endChat(){ chat.ended = true; renderChat(); }
+function fbHtml(fb){
+  if (!fb) return '';
+  if (fb.judgeFailed) return '<div class="muted" style="font-size:13px;text-align:left">Chưa chấm được câu này.</div>';
+  let s = `<div style="text-align:left;margin-top:4px;font-size:14px">${fb.score ? `<b>Điểm: ${fb.score}/10</b>` : ''}`;
+  if (fb.corrected) s += `<div>Nên nói: <i>${esc(fb.corrected)}</i></div>`;
+  s += fb.issues.map(i => `<div class="muted">• ${i.original ? '"' + esc(i.original) + '" ' : ''}${i.fix ? '→ ' + esc(i.fix) + ' ' : ''}— ${esc(i.why_vi || '')}</div>`).join('');
+  if (fb.ltFailed) s += '<div class="muted">Kiểm tra ngữ pháp tự động không kết nối được.</div>';
+  return s + '</div>';
+}
+function renderSummary(){
+  const mine = chat.log.filter(m => m.who === 'me');
+  const scores = mine.filter(m => m.fb && m.fb.score).map(m => m.fb.score);
+  const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1) : '—';
+  const counts = {};
+  chat.errors.forEach(i => {
+    const k = (i.original ? i.original + ' → ' : '') + (i.fix || i.why_vi || '');
+    counts[k] = (counts[k] || 0) + 1;
+  });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  return `<div class="feedback ok" style="margin-top:12px">Bạn đã nói ${mine.length} câu. Điểm trung bình: <b>${avg}/10</b>.</div>
+    <p><b>Những lỗi cần nhớ:</b></p>` +
+    (top.length ? top.map(([k, c]) => `<div>• ${esc(k)} ${c > 1 ? `<span class="tag">×${c}</span>` : ''}</div>`).join('') : '<p>Không có lỗi đáng kể nào.</p>') +
+    `<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="chat.ended = false; renderChat()">Tiếp tục nói</button></div>`;
+}
+function renderChat(){
+  const box = $('#talkMain');
+  if (!chat.session) {
+    box.innerHTML = `<p class="sub">Chọn chủ đề rồi nói chuyện tự do với AI. AI trả lời tự nhiên, và mỗi câu bạn nói được chấm về ngữ pháp và cách diễn đạt.</p>
+      <div class="row" style="flex-wrap:wrap;margin:10px 0">${CHAT_TOPICS.map(t => `<button class="btn ghost small" onclick="startChat(${jsa(t)})">${esc(t)}</button>`).join('')}</div>
+      <div class="row"><input id="chatTopic" placeholder="Hoặc gõ chủ đề bạn muốn, ví dụ: phỏng vấn xin việc" style="flex:1"><button class="btn" onclick="startChat($('#chatTopic').value)">Bắt đầu</button></div>
+      ${chat.status ? `<div class="feedback bad" style="margin-top:12px">${esc(chat.status)}</div>` : ''}`;
+    return;
+  }
+  let h = `<div class="row" style="justify-content:space-between"><b>💬 ${esc(chat.topic)}</b>
+    <div class="row">${chat.ended ? '' : '<button class="btn ghost small" onclick="endChat()">Kết thúc và xem tổng kết</button>'}<button class="btn ghost small" onclick="chat.session = null; chat.status = ''; renderChat()">Chủ đề khác</button></div></div>
+    <p class="muted" style="font-size:13px">App chấm ngữ pháp và cách diễn đạt, nhưng chưa chấm được phát âm từng âm.</p>`;
+  if (chat.ended) {
+    h += renderSummary();
+  } else {
+    h += '<div style="margin-top:12px">' + chat.log.map(m => m.who === 'ai'
+      ? `<div style="margin:8px 0;text-align:left"><span class="muted" style="font-size:12px">AI</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:#f3f4f8;max-width:85%">${esc(m.text)}</div></div>`
+      : `<div style="margin:8px 0;text-align:right"><span class="muted" style="font-size:12px">Bạn</span><div style="display:inline-block;padding:8px 12px;border-radius:12px;background:#e8edff;max-width:85%;text-align:left">${esc(m.text)}</div>${fbHtml(m.fb)}</div>`
+    ).join('') + '</div>';
+    h += `<div class="row" style="margin-top:12px"><input id="chatIn" placeholder="Nói hoặc gõ tiếng Anh..." style="flex:1" onkeydown="if (event.key === 'Enter') sendChat(this.value)" ${chat.busy ? 'disabled' : ''}>
+      <button class="btn" onclick="sendChat($('#chatIn').value)" ${chat.busy ? 'disabled' : ''}>Gửi</button>
+      <button class="btn ghost" onclick="chatListen()" ${chat.busy ? 'disabled' : ''}>🎤</button></div>`;
+    if (chat.status) h += `<p class="muted" style="margin-top:8px">${esc(chat.status)}</p>`;
+  }
+  box.innerHTML = h;
+  const inp = $('#chatIn');
+  if (inp && !chat.busy) inp.focus();
 }
 
 // ---------- 3. LUYỆN NÓI ----------
